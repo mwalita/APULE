@@ -1,0 +1,27 @@
+# APULE Server - install on ONE computer (the one that stays on in the office).
+appId: mw.apule.server
+productName: APULE Server
+directories:
+  output: release/primary
+  buildResources: build
+files:
+  - dist/**/*
+  - package.json
+  - "!**/*.map"
+# The user manual (npm run manual) is installed next to the app; Help → User manual opens it.
+extraResources:
+  - from: manual
+    to: manual
+    filter: ["*.pdf"]
+extraMetadata:
+  main: dist/main/primary.cjs
+win:
+  target: nsis
+  icon: build/icon-server.png
+nsis:
+  oneClick: false
+  perMachine: true # needed to add the firewall rule
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  shortcutName: APULE Server
+  include: build/installer-primary.nsh

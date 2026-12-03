@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="APULE Driving School">
+  
+  <g transform="translate(97.3 -2.8) scale(0.62)">
+  <g fill="none" stroke="#FFFFFF">
+    <circle cx="256" cy="270" r="140" stroke-width="34"/>
+    <path d="M 116 270 H 396 M 256 270 V 410" stroke-width="30" stroke-linecap="round"/>
+    <circle cx="256" cy="270" r="42" fill="#FFFFFF" stroke="none"/>
+    <circle cx="256" cy="270" r="16" fill="#2D4FE0" stroke="none"/>
+  </g>
+  <g transform="translate(148.8 180.0) rotate(-140)">
+    <path d="M 4 -36 L 50 -36 L 40 -150 Q 38 -166 22 -166 L -8 -166 Q -24 -166 -22 -150 Z" fill="#FFFFFF"/>
+    <path d="M -18 -132 L 40 -132" stroke="#2D4FE0" stroke-width="10" stroke-linecap="round"/>
+    <rect x="-40" y="-56" width="84" height="112" rx="32" fill="#FFFFFF"/>
+    <path d="M -34 -26 H -8 M -36 2 H -8 M -34 30 H -8" stroke="#2D4FE0" stroke-width="9" stroke-linecap="round"/>
+    <path d="M 20 52 Q 6 76 -22 62" stroke="#FFFFFF" stroke-width="24" stroke-linecap="round" fill="none"/></g>
+  <g transform="translate(512 0) scale(-1 1)"><g transform="translate(148.8 180.0) rotate(-140)">
+    <path d="M 4 -36 L 50 -36 L 40 -150 Q 38 -166 22 -166 L -8 -166 Q -24 -166 -22 -150 Z" fill="#FFFFFF"/>
+    <path d="M -18 -132 L 40 -132" stroke="#2D4FE0" stroke-width="10" stroke-linecap="round"/>
+    <rect x="-40" y="-56" width="84" height="112" rx="32" fill="#FFFFFF"/>
+    <path d="M -34 -26 H -8 M -36 2 H -8 M -34 30 H -8" stroke="#2D4FE0" stroke-width="9" stroke-linecap="round"/>
+    <path d="M 20 52 Q 6 76 -22 62" stroke="#FFFFFF" stroke-width="24" stroke-linecap="round" fill="none"/></g></g></g>
+  <text x="256" y="370" text-anchor="middle" fill="#FFFFFF" font-family="'Montserrat', 'Arial Black', 'Segoe UI Black', 'Roboto', Arial, sans-serif" font-weight="900" letter-spacing="2"><tspan font-size="112">A</tspan><tspan font-size="92">PULE</tspan></text>
+  <text x="256" y="432" text-anchor="middle" fill="#FFFFFF" font-family="'Montserrat', 'Arial Black', 'Segoe UI Black', 'Roboto', Arial, sans-serif" font-weight="800" font-size="38" letter-spacing="3">DRIVING SCHOOL</text>
+</svg>

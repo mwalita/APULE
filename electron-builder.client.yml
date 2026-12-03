@@ -1,0 +1,25 @@
+# APULE Client - install on every other office computer.
+appId: mw.apule.client
+productName: APULE
+directories:
+  output: release/client
+  buildResources: build
+files:
+  - dist/**/*
+  - package.json
+  - "!**/*.map"
+# The user manual (npm run manual) is installed next to the app; Help → User manual opens it.
+extraResources:
+  - from: manual
+    to: manual
+    filter: ["*.pdf"]
+extraMetadata:
+  main: dist/main/client.cjs
+win:
+  target: nsis
+  icon: build/icon-client.png
+nsis:
+  oneClick: true
+  perMachine: false
+  createDesktopShortcut: true
+  shortcutName: APULE

@@ -1,0 +1,46 @@
+# dependencies and build output
+node_modules/
+dist/
+release/
+out/
+coverage/
+*.tsbuildinfo
+.vite/
+
+# generated user manual (rebuilt by `npm run manual` / `npm run dist`)
+manual/*.pdf
+
+# databases, backups and import reports
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+backups/
+
+# customer data - never commit
+*.xlsx
+*.xls
+*.xlsm
+*.csv
+test-data/
+
+# secrets and local settings
+.env
+.env.*
+*.pem
+*.key
+*.pfx
+*.p12
+.claude/settings.local.json
+
+# logs
+*.log
+npm-debug.log*
+
+# editor and OS files
+.vscode/
+.idea/
+*.swp
+Thumbs.db
+desktop.ini
+.DS_Store
