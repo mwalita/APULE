@@ -19,12 +19,24 @@ export const INK = {
   muted: '#667085',
   border: '#E4E7EC',
   /** Page background: a step darker than the white surfaces so every card, bar and panel has a visible edge. */
-  page: '#F2F4F7',
+  page: '#EDF0F7',
   /** Header/footer strips inside cards and dialogs. */
   strip: '#F9FAFB',
 };
 
 export { SERVER_NAVY };
+
+/** Accent colours used for headers, tiles and highlights (kept light so text stays readable). */
+export const ACCENT = {
+  /** soft band behind page headers */
+  banner: 'linear-gradient(120deg, #E8EDFF 0%, #F1EEFF 55%, #E6F8FB 100%)',
+  bannerBorder: '#D6DDFB',
+  /** card header strip */
+  header: '#F6F8FF',
+  /** table column headings */
+  tableHead: '#EBEFFD',
+  tableHeadText: '#3E4784',
+};
 
 const softShadow = '0 1px 2px rgba(16,24,40,0.06), 0 1px 3px rgba(16,24,40,0.10)';
 
@@ -40,7 +52,7 @@ export const theme = createTheme({
     divider: INK.border,
     background: { default: INK.page, paper: '#FFFFFF' },
   },
-  shape: { borderRadius: 10 },
+  shape: { borderRadius: 6 },
   typography: {
     fontFamily: 'Roboto, "Segoe UI", Arial, sans-serif',
     h4: { fontWeight: 500, fontSize: '1.9rem', letterSpacing: '-0.01em' },
@@ -54,34 +66,44 @@ export const theme = createTheme({
     MuiButton: {
       defaultProps: { disableElevation: true },
       styleOverrides: {
-        root: { borderRadius: 8, paddingInline: 16 },
+        root: { borderRadius: 6, paddingInline: 16 },
         outlined: { borderColor: '#D0D5DD', color: INK.primary, backgroundColor: '#fff', '&:hover': { backgroundColor: '#F9FAFB', borderColor: '#D0D5DD' } },
         sizeLarge: { paddingBlock: 10 },
       },
     },
     MuiTextField: { defaultProps: { size: 'small', fullWidth: true } },
-    MuiOutlinedInput: { styleOverrides: { root: { borderRadius: 8, backgroundColor: '#fff' }, notchedOutline: { borderColor: '#D0D5DD' } } },
+    MuiOutlinedInput: { styleOverrides: { root: { borderRadius: 6, backgroundColor: '#fff' }, notchedOutline: { borderColor: '#D0D5DD' } } },
     MuiPaper: {
       defaultProps: { elevation: 0 },
-      styleOverrides: { rounded: { borderRadius: 12 }, outlined: { borderColor: INK.border } },
+      styleOverrides: { rounded: { borderRadius: 8 }, outlined: { borderColor: INK.border } },
     },
     MuiCard: { defaultProps: { elevation: 0 }, styleOverrides: { root: { border: `1px solid ${INK.border}`, boxShadow: softShadow } } },
     MuiTableCell: {
       styleOverrides: {
         root: { borderColor: INK.border },
-        head: { fontWeight: 500, fontSize: 12, color: INK.muted, backgroundColor: INK.strip, borderBottom: `1px solid ${INK.border}` },
+        head: { fontWeight: 600, fontSize: 12, color: '#3E4784', backgroundColor: '#EBEFFD', borderBottom: '1px solid #D6DDFB' },
       },
     },
-    MuiDialog: { styleOverrides: { paper: { borderRadius: 14, border: `1px solid ${INK.border}` } } },
+    MuiDialog: { styleOverrides: { paper: { borderRadius: 10, border: `1px solid ${INK.border}` } } },
     // Dialogs: header and footer are separated from the content by a line, the footer sits on a light strip.
-    MuiDialogTitle: { styleOverrides: { root: { fontSize: '1.15rem', fontWeight: 500, padding: '16px 24px', borderBottom: `1px solid ${INK.border}` } } },
+    MuiDialogTitle: {
+      styleOverrides: {
+        root: { fontSize: '1.15rem', fontWeight: 500, padding: '16px 24px', borderBottom: `1px solid ${INK.border}`, background: 'linear-gradient(90deg, #EEF2FF 0%, #FFFFFF 70%)',
+          position: 'relative',
+          paddingLeft: 36,
+          // straight accent bar before the title
+          '&::before': { content: '""', position: 'absolute', left: 22, top: 18, width: 4, height: 18, borderRadius: 2, backgroundColor: BLUE.main },
+        },
+      },
+    },
     MuiDialogContent: { styleOverrides: { root: { '.MuiDialogTitle-root + &': { paddingTop: 20 } } } },
     MuiDialogActions: { styleOverrides: { root: { borderTop: `1px solid ${INK.border}`, backgroundColor: INK.strip, padding: '12px 24px !important' } } },
     MuiMenu: { styleOverrides: { paper: { border: `1px solid ${INK.border}`, boxShadow: '0 12px 24px -4px rgba(16,24,40,0.12), 0 4px 8px -2px rgba(16,24,40,0.06)' } } },
     MuiChip: { styleOverrides: { root: { fontWeight: 500 } } },
-    MuiTab: { styleOverrides: { root: { textTransform: 'none', fontWeight: 500, fontSize: 14, minHeight: 48 } } },
+    MuiTab: { styleOverrides: { root: { textTransform: 'none', fontWeight: 500, fontSize: 14, minHeight: 48, '&.Mui-selected': { backgroundColor: 'rgba(45,79,224,0.06)' } } } },
+    MuiTabs: { styleOverrides: { indicator: { height: 3, borderRadius: '3px 3px 0 0' } } },
     MuiTooltip: { styleOverrides: { tooltip: { backgroundColor: INK.primary, fontSize: 12, borderRadius: 6 } } },
-    MuiListItemButton: { styleOverrides: { root: { borderRadius: 8 } } },
+    MuiListItemButton: { styleOverrides: { root: { borderRadius: 6 } } },
   },
 });
 

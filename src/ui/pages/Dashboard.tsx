@@ -123,10 +123,10 @@ export function DashboardPage() {
       />
 
       <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 2, mb: 3 }}>
-        <StatTile label="Today" sublabel={d ? `${d.today.receipts} receipt${d.today.receipts === 1 ? '' : 's'} · vs yesterday` : ' '} help="Money received today: course payments + RTD fees - refunds" value={d ? mk(d.today.cashIn) : '-'} change={d?.today.change} onClick={() => nav('/receipts')} />
+        <StatTile label="Today" accent="#0E9384" sublabel={d ? `${d.today.receipts} receipt${d.today.receipts === 1 ? '' : 's'} · vs yesterday` : ' '} help="Money received today: course payments + RTD fees - refunds" value={d ? mk(d.today.cashIn) : '-'} change={d?.today.change} onClick={() => nav('/receipts')} />
         <StatTile label="This month" sublabel="vs same days last month" help="Money received since the 1st of the month" value={d ? mk(d.month.cashIn) : '-'} change={d?.month.change} onClick={() => nav('/reports')} />
         <StatTile label="Owed" sublabel={d ? `${d.owing.count.toLocaleString()} students` : ' '} help="Total balance owed by students on active courses" value={d ? 'MK ' + compact(d.owing.total) : '-'} color="#B42318" onClick={() => nav('/students?owing=1')} />
-        <StatTile label="Late payments" sublabel={d ? `no payment for ${d.late.days}+ days` : ' '} help="Owing students with no payment for a while" value={d ? String(d.late.count) : '-'} color={d?.late.count ? '#B54708' : undefined} onClick={() => openNotifications('reminders')} />
+        <StatTile label="Late payments" accent="#DC6803" sublabel={d ? `no payment for ${d.late.days}+ days` : ' '} help="Owing students with no payment for a while" value={d ? String(d.late.count) : '-'} color={d?.late.count ? '#B54708' : undefined} onClick={() => openNotifications('reminders')} />
       </Box>
 
       <Box sx={{ display: 'grid', gridTemplateColumns: 'minmax(0, 2fr) minmax(320px, 1fr)', gap: 3, alignItems: 'start' }}>

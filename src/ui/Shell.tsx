@@ -36,6 +36,7 @@ import { bridge, currentUser, getBaseUrl, isPrimary, onConnectionChange, setAuth
 import { ApuleMark } from './components/Logo.tsx';
 import { NotificationBell } from './components/NotificationCenter.tsx';
 import { STATUS_BAR_HEIGHT, StatusBar } from './components/StatusBar.tsx';
+import { DemandNoticeHost } from './components/DemandNotice.tsx';
 import { InitialsAvatar, StatusPill, useCrumbs } from './components/ui.tsx';
 import { MENU_BAR_HEIGHT, MenuBar } from './components/MenuBar.tsx';
 import { SettingsPage } from './pages/Admin.tsx';
@@ -89,6 +90,7 @@ export function Shell({ versionWarning }: { versionWarning?: string }) {
         </Routes>
       </Box>
       <StatusBar />
+      <DemandNoticeHost />
       <SessionGuards />
     </Box>
   );
@@ -100,10 +102,10 @@ export function Shell({ versionWarning }: { versionWarning?: string }) {
 function NavGroup({ label }: { label: string }) {
   return (
     <Stack direction="row" spacing={1} sx={{ alignItems: 'center', mt: 2, mb: 0.75, px: 1 }}>
-      <Typography variant="overline" sx={{ color: INK.muted, fontSize: 10.5, lineHeight: 1.6 }}>
+      <Typography variant="overline" sx={{ color: 'rgba(255,255,255,0.62)', fontSize: 10.5, lineHeight: 1.6 }}>
         {label}
       </Typography>
-      <Box sx={{ flex: 1, height: '1px', bgcolor: INK.border }} />
+      <Box sx={{ flex: 1, height: '1px', bgcolor: 'rgba(255,255,255,0.16)' }} />
     </Stack>
   );
 }
@@ -119,10 +121,15 @@ function NavItem({ to, label, icon, exact }: { to: string; label: string; icon: 
       sx={{
         mb: 0.5,
         py: 1,
-        color: INK.primary,
-        '& .MuiListItemIcon-root': { color: selected ? BLUE.main : INK.muted, minWidth: 38 },
-        '&.Mui-selected': { bgcolor: BLUE.tint, color: BLUE.main },
-        '&.Mui-selected:hover': { bgcolor: '#E0E7FF' },
+        color: 'rgba(255,255,255,0.88)',
+        position: 'relative',
+        '& .MuiListItemIcon-root': { color: selected ? '#fff' : 'rgba(255,255,255,0.7)', minWidth: 38 },
+        '&:hover': { bgcolor: 'rgba(255,255,255,0.08)' },
+        // selected: a light panel with a white marker on the left
+        '&.Mui-selected': { bgcolor: 'rgba(255,255,255,0.16)', color: '#fff' },
+        // straight white marker inside the selected item (not along its rounded edge)
+        '&.Mui-selected::before': { content: '""', position: 'absolute', left: 6, top: 10, bottom: 10, width: 3, borderRadius: '2px', bgcolor: '#fff' },
+        '&.Mui-selected:hover': { bgcolor: 'rgba(255,255,255,0.22)' },
       }}
     >
       <ListItemIcon>{icon}</ListItemIcon>
@@ -141,22 +148,34 @@ function Sidebar({ admin }: { admin: boolean }) {
       sx={{
         width: DRAWER,
         flexShrink: 0,
-        '& .MuiDrawer-paper': { width: DRAWER, boxSizing: 'border-box', borderRight: `1px solid ${INK.border}`, top: TOP_OFFSET, height: `calc(100% - ${TOP_OFFSET + STATUS_BAR_HEIGHT}px)`, px: 2, pt: 2.5, boxShadow: '1px 0 3px rgba(16,24,40,0.04)' },
+        '& .MuiDrawer-paper': {
+          width: DRAWER,
+          boxSizing: 'border-box',
+          borderRight: 'none',
+          top: TOP_OFFSET,
+          height: `calc(100% - ${TOP_OFFSET + STATUS_BAR_HEIGHT}px)`,
+          px: 2,
+          pt: 2.5,
+          // the sidebar carries the app's colour: navy on the Server, APULE blue on Workstations
+          background: ROLE.gradient,
+          color: '#fff',
+          boxShadow: '2px 0 8px rgba(16,24,40,0.12)',
+        },
       }}
     >
       {/* Logo + role */}
       <Stack direction="row" spacing={1.5} sx={{ alignItems: 'center', px: 0.5, mb: 2.5 }}>
-        <ApuleMark size={42} variant="tile" bg={ROLE.colour} />
+        <ApuleMark size={42} variant="tile" bg="rgba(255,255,255,0.16)" />
         <Box sx={{ minWidth: 0 }}>
           <Stack direction="row" spacing={0.75} sx={{ alignItems: 'baseline' }}>
-            <Typography sx={{ fontWeight: 800, fontSize: 21, letterSpacing: '0.02em', lineHeight: 1.1, color: INK.primary }}>APULE</Typography>
-            <Typography variant="caption" color="text.secondary" noWrap>
+            <Typography sx={{ fontWeight: 800, fontSize: 21, letterSpacing: '0.02em', lineHeight: 1.1, color: '#fff' }}>APULE</Typography>
+            <Typography variant="caption" sx={{ color: 'rgba(255,255,255,0.75)' }} noWrap>
               Driving School
             </Typography>
           </Stack>
           <Box
             component="span"
-            sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.5, mt: 0.5, px: 0.75, py: 0.1, borderRadius: 1, bgcolor: ROLE.colour, color: '#fff', fontSize: 10.5, fontWeight: 700, letterSpacing: '0.06em', '& svg': { fontSize: 12 } }}
+            sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.5, mt: 0.5, px: 0.75, py: 0.1, borderRadius: 1, bgcolor: '#fff', color: ROLE.colour, fontSize: 10.5, fontWeight: 700, letterSpacing: '0.06em', '& svg': { fontSize: 12 } }}
           >
             {ROLE.icon}
             {ROLE.label.toUpperCase()}
@@ -184,22 +203,22 @@ function Sidebar({ admin }: { admin: boolean }) {
 
       <RoleCard />
 
-      <Stack direction="row" spacing={1.25} sx={{ alignItems: 'center', py: 2, mt: 1.5, borderTop: `1px solid ${INK.border}` }}>
+      <Stack direction="row" spacing={1.25} sx={{ alignItems: 'center', py: 2, mt: 1.5, borderTop: '1px solid rgba(255,255,255,0.16)' }}>
         <Tooltip title="My profile">
-          <Box onClick={() => nav('/profile')} sx={{ display: 'flex', alignItems: 'center', gap: 1.25, minWidth: 0, flex: 1, cursor: 'pointer', borderRadius: 2, '&:hover': { bgcolor: '#F2F4F7' }, p: 0.5, m: -0.5 }}>
+          <Box onClick={() => nav('/profile')} sx={{ display: 'flex', alignItems: 'center', gap: 1.25, minWidth: 0, flex: 1, cursor: 'pointer', borderRadius: 2, '&:hover': { bgcolor: 'rgba(255,255,255,0.08)' }, p: 0.5, m: -0.5 }}>
         <InitialsAvatar name={user.fullName} size={40} />
         <Box sx={{ minWidth: 0, flex: 1 }}>
-          <Typography variant="body2" sx={{ fontWeight: 500 }} noWrap>
+          <Typography variant="body2" sx={{ fontWeight: 500, color: '#fff' }} noWrap>
             {user.fullName}
           </Typography>
-          <Typography variant="caption" color="text.secondary" noWrap component="div">
+          <Typography variant="caption" sx={{ color: 'rgba(255,255,255,0.7)' }} noWrap component="div">
             {user.role === 'ADMIN' ? 'Administrator' : 'Clerk'} · {user.username}
           </Typography>
         </Box>
           </Box>
         </Tooltip>
         <Tooltip title="Log out">
-          <IconButton size="small" onClick={() => requestExit('logout')} aria-label="Log out">
+          <IconButton size="small" onClick={() => requestExit('logout')} aria-label="Log out" sx={{ color: 'rgba(255,255,255,0.8)', '&:hover': { bgcolor: 'rgba(255,255,255,0.1)' } }}>
             <LogoutOutlinedIcon fontSize="small" />
           </IconButton>
         </Tooltip>
@@ -214,8 +233,8 @@ function RoleCard() {
   const computers: string[] = s ? [...new Set<string>(s.online.map((o: any) => o.computer ?? o.ip))] : [];
   const server = getBaseUrl().replace(/^https?:\/\//, '').replace(/:\d+$/, '');
   return (
-    <Box sx={{ mt: 1.5, p: 2, borderRadius: 2.5, bgcolor: ROLE.tint }}>
-      <Stack direction="row" spacing={1} sx={{ alignItems: 'center', color: ROLE.colour, mb: 0.5 }}>
+    <Box sx={{ mt: 1.5, p: 2, borderRadius: 2.5, bgcolor: 'rgba(255,255,255,0.1)', border: '1px solid rgba(255,255,255,0.14)', '& .MuiTypography-root': { color: 'rgba(255,255,255,0.82)' }, '& b': { color: '#fff' } }}>
+      <Stack direction="row" spacing={1} sx={{ alignItems: 'center', color: '#fff', mb: 0.5, '& .MuiTypography-root': { color: '#fff' } }}>
         {ROLE.icon}
         <Typography variant="body2" sx={{ fontWeight: 600 }}>
           {isPrimary ? 'This computer is the server' : 'Workstation'}
@@ -240,7 +259,7 @@ function RoleCard() {
           <Link
             component="button"
             variant="caption"
-            sx={{ mt: 0.75 }}
+            sx={{ mt: 0.75, color: '#fff !important', textDecorationColor: 'rgba(255,255,255,0.6)' }}
             onClick={async () => {
               await bridge?.setServer(null);
               allowWindowClose();

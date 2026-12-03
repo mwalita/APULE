@@ -78,6 +78,10 @@ export const UpdateEnrolmentBody = z.object({
   agreedFee: money.optional(),
   feeReason: optText,
   status: z.enum(['ACTIVE', 'COMPLETED', 'CANCELLED']).optional(),
+  /** why the course was cancelled (required) or reinstated */
+  statusReason: optText,
+  /** a fee change made through Adjust: an extra charge, an amount written off, or a correction */
+  adjustment: z.enum(['CHARGE', 'WRITE_OFF', 'CORRECTION']).optional(),
   notes: optText,
 });
 
@@ -143,6 +147,9 @@ export interface TransactionDTO {
   legacy: boolean;
   voided: boolean;
   voidReason: string | null;
+  /** when it was reversed, and by whom */
+  voidedAt: string | null;
+  voidedBy: string | null;
   createdBy: string | null;
   createdAt: string;
 }
@@ -159,6 +166,22 @@ export interface EnrolmentDTO {
   balance: number;
   rtdFees: number;
   transactions: TransactionDTO[];
+  /** adjustments, cancellations, reinstatements and completions, oldest first */
+  events: AccountEventDTO[];
+}
+
+export type AccountEventType = 'ADJUSTMENT' | 'CANCELLED' | 'REINSTATED' | 'COMPLETED' | 'REOPENED';
+
+export interface AccountEventDTO {
+  /** when it was recorded (UTC, as stored) */
+  at: string;
+  date: string;
+  type: AccountEventType;
+  title: string;
+  reason: string | null;
+  by: string | null;
+  feeFrom?: number;
+  feeTo?: number;
 }
 
 export interface StudentDetailDTO {

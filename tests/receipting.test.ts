@@ -74,7 +74,7 @@ describe('student statement', () => {
       ['2026-11-20', 'Payment - mobile', 0, 180000, 0],
     ]);
     expect(acc.rtd).toEqual([expect.objectContaining({ date: '2026-11-03', amount: 53000 })]);
-    expect(acc.totals).toEqual({ charged: 395000, paid: 380000, discounts: 15000, refunds: 0, balance: 0, rtd: 53000 });
+    expect(acc.totals).toEqual({ debits: 395000, credits: 395000, fees: 395000, paid: 380000, discounts: 15000, refunds: 0, writtenOff: 0, balance: 0, rtd: 53000 });
     expect(st.balance).toBe(0);
     expect(st.generatedBy).toBe('Clerk One');
   });
@@ -87,7 +87,7 @@ describe('student statement', () => {
     const acc = (await call('GET', `/api/students/${a.studentId}/statement?enrolmentId=${a.enrolmentId}`)).body.accounts[0];
     expect(acc.lines.map((l: any) => [l.description, l.debit, l.credit, l.balance])).toEqual([
       ['Course fee - C1 - 40 days', 395000, 0, 395000],
-      ['Fee reduced (Manager approved)', 0, 45000, 350000],
+      ['Adjustment: fee reduced - Manager approved', 0, 45000, 350000],
       ['Payment - cash', 0, 350000, 0],
     ]);
     expect(acc.status).toBe('COMPLETED');
@@ -97,13 +97,18 @@ describe('student statement', () => {
     expect((await call('GET', `/api/students/${a.studentId}/statement`)).body.accounts[0].completedAt).toBeNull();
   });
 
-  it('voided entries are left out and counted', async () => {
+  it('a voided receipt shows on the statement with its reversal', async () => {
     const a = await seed();
     const r = (await call('POST', '/api/receipts', { items: [{ enrolmentId: a.enrolmentId, kind: 'PAYMENT', amount: 1000 }] })).body;
     await call('POST', `/api/receipts/${r.receiptNo}/void`, { reason: 'typo' });
     const acc = (await call('GET', `/api/students/${a.studentId}/statement`)).body.accounts[0];
-    expect(acc.lines).toHaveLength(1);
-    expect(acc.voidedEntries).toBe(1);
+    expect(acc.lines.map((l: any) => [l.type, l.debit, l.credit, l.balance])).toEqual([
+      ['FEE', 395000, 0, 395000],
+      ['PAYMENT', 0, 1000, 394000],
+      ['REVERSAL', 1000, 0, 395000],
+    ]);
+    expect(acc.lines[2].description).toBe(`Reversal of payment (receipt ${r.receiptNo}) - Receipt ${r.receiptNo} voided: typo`);
+    expect(acc.reversals).toBe(1);
   });
 
   it('unknown course for the student is a 404', async () => {

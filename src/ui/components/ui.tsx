@@ -1,9 +1,10 @@
 /** Small Material Design 2 building blocks used across the app. */
 import HelpOutlineIcon from '@mui/icons-material/HelpOutlineOutlined';
-import { Alert, Avatar, Box, Button, Card, CardContent, Chip, Snackbar, Stack, TextField, Tooltip, Typography, type SxProps, type TextFieldProps } from '@mui/material';
+import { Alert, Avatar, Box, Button, Card, CardContent, Chip, Dialog, DialogActions, DialogContent, DialogTitle, Snackbar, Stack, TextField, Tooltip, Typography, type SxProps, type TextFieldProps } from '@mui/material';
 import { useEffect, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { INK } from '../theme.ts';
+import { alpha } from '@mui/material/styles';
+import { ACCENT, BLUE, INK } from '../theme.ts';
 import { dismissToast, mk, useToasts } from '../util.tsx';
 import { usePrintSettings } from './PrintSupport.tsx';
 
@@ -99,6 +100,13 @@ function Help({ text }: { text?: string }) {
   );
 }
 
+// ------------------------------------------------------------ accent bar
+
+/** Short straight bar in an accent colour, placed before a title (used instead of coloured card edges). */
+export function AccentBar({ color, height = 18, sx }: { color?: string; height?: number; sx?: SxProps }) {
+  return <Box aria-hidden sx={{ width: 4, height, borderRadius: '2px', bgcolor: color ?? 'primary.main', flexShrink: 0, ...sx }} />;
+}
+
 // ------------------------------------------------------------ page header
 
 /**
@@ -124,12 +132,24 @@ export function PageBanner({
 }) {
   useSetCrumbs(crumbList ?? (typeof title === 'string' ? [{ label: title }] : []));
   return (
-    <Box className="no-print" sx={{ mb: 3, pb: 2.5, borderBottom: `1px solid ${INK.border}` }}>
-      <Stack direction="row" spacing={2} sx={{ alignItems: 'center', justifyContent: 'space-between' }}>
-        <Stack direction="row" spacing={2} sx={{ alignItems: 'center', minWidth: 0 }}>
+    <Box
+      className="no-print"
+      sx={{
+        mb: 3,
+        px: 3,
+        py: 2.5,
+        borderRadius: '8px',
+        border: `1px solid ${ACCENT.bannerBorder}`,
+        background: ACCENT.banner,
+      }}
+    >
+      {/* the buttons move under the title when there is not enough room, so long names are not cut off */}
+      <Stack direction="row" spacing={2} useFlexGap sx={{ alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap' }}>
+        <Stack direction="row" spacing={2} sx={{ alignItems: 'center', minWidth: 0, flex: '1 1 340px' }}>
           {avatar}
           <Box sx={{ minWidth: 0 }}>
             <Stack direction="row" spacing={1.5} sx={{ alignItems: 'center' }}>
+              {!avatar && <AccentBar height={28} />}
               <Typography variant="h4" component="h1" noWrap>
                 {title}
               </Typography>
@@ -174,9 +194,11 @@ export function SectionCard({
   return (
     <Card sx={{ mb: 3, ...sx }}>
       {(title || actions) && (
-        <Stack direction="row" spacing={2} sx={{ alignItems: 'center', justifyContent: 'space-between', px: 2.5, py: 1.75, borderBottom: `1px solid ${INK.border}` }}>
+        <Stack direction="row" spacing={2} sx={{ alignItems: 'center', justifyContent: 'space-between', px: 2.5, py: 1.75, borderBottom: `1px solid ${INK.border}`, bgcolor: ACCENT.header }}>
           <Box sx={{ minWidth: 0 }}>
             <Stack direction="row" spacing={0.75} sx={{ alignItems: 'center' }}>
+              {/* accent bar before the card title */}
+              <AccentBar sx={{ mr: 0.5 }} />
               {typeof title === 'string' ? <Typography variant="h6">{title}</Typography> : title}
               <Help text={help} />
             </Stack>
@@ -208,6 +230,7 @@ export function StatTile({
   change,
   goodWhenUp = true,
   onClick,
+  accent,
 }: {
   label: string;
   value: ReactNode;
@@ -218,15 +241,27 @@ export function StatTile({
   change?: number | null;
   goodWhenUp?: boolean;
   onClick?: () => void;
+  /** colour of the top edge (defaults to the value colour, else brand blue) */
+  accent?: string;
 }) {
+  const edge = accent ?? color ?? BLUE.main;
   const good = change !== null && change !== undefined && (change >= 0) === goodWhenUp;
   return (
     <Card
       onClick={onClick}
-      sx={{ px: 2.25, py: 1.75, cursor: onClick ? 'pointer' : undefined, transition: 'box-shadow .15s', '&:hover': onClick ? { boxShadow: '0 4px 12px rgba(16,24,40,0.08)' } : undefined }}
+      sx={{
+        px: 2.25,
+        py: 1.75,
+        cursor: onClick ? 'pointer' : undefined,
+        transition: 'box-shadow .15s',
+        // a faint wash in the tile's colour (the coloured bar sits before the label)
+        background: `linear-gradient(180deg, ${alpha(edge, 0.07)} 0%, #FFFFFF 65%)`,
+        '&:hover': onClick ? { boxShadow: '0 4px 12px rgba(16,24,40,0.08)' } : undefined,
+      }}
     >
       <Stack direction="row" spacing={1} sx={{ alignItems: 'center', justifyContent: 'space-between' }}>
         <Stack direction="row" spacing={0.75} sx={{ alignItems: 'center', minWidth: 0 }}>
+          <AccentBar color={edge} height={16} />
           <Typography variant="subtitle1" sx={{ fontSize: 15 }} noWrap>
             {label}
           </Typography>
@@ -353,5 +388,45 @@ export function Notifier() {
         </Alert>
       ) : undefined}
     </Snackbar>
+  );
+}
+
+// ------------------------------------------------------------ confirm a destructive action
+
+/** "Are you sure?" box for deleting or removing something. The red button runs onConfirm. */
+export function ConfirmDialog({
+  open,
+  title,
+  children,
+  confirmLabel = 'Delete',
+  busy,
+  onConfirm,
+  onClose,
+}: {
+  open: boolean;
+  title: string;
+  children: ReactNode;
+  confirmLabel?: string;
+  busy?: boolean;
+  onConfirm: () => void;
+  onClose: () => void;
+}) {
+  return (
+    <Dialog open={open} onClose={onClose} fullWidth maxWidth="xs">
+      <DialogTitle>{title}</DialogTitle>
+      <DialogContent>
+        <Typography variant="body2" component="div">
+          {children}
+        </Typography>
+      </DialogContent>
+      <DialogActions sx={{ px: 3, pb: 2 }}>
+        <Button onClick={onClose} autoFocus>
+          Cancel
+        </Button>
+        <Button color="error" variant="contained" disabled={busy} onClick={onConfirm}>
+          {confirmLabel}
+        </Button>
+      </DialogActions>
+    </Dialog>
   );
 }

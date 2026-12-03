@@ -4,6 +4,8 @@ import FileDownloadIcon from '@mui/icons-material/FileDownload';
 import PictureAsPdfIcon from '@mui/icons-material/PictureAsPdf';
 import PrintIcon from '@mui/icons-material/Print';
 import {
+  Chip,
+  Link,
   Alert,
   Box,
   Button,
@@ -32,6 +34,9 @@ import { BarChart, ColumnChart, compactMK } from '../components/charts.tsx';
 import { DataTable } from '../components/DataTable.tsx';
 import { usePrintSettings } from '../components/PrintSupport.tsx';
 import { WeeklyReportDoc } from '../components/WeeklyReportDoc.tsx';
+import { openDemandNotices } from '../components/DemandNotice.tsx';
+import type { DemandNoticeDTO, DemandRegisterRow } from '../../server/services/demand.ts';
+import { api } from '../api.ts';
 import { firstOfMonth, fmtDate, mk, notifyError, notifyOk, today, useApi } from '../util.tsx';
 
 function Range({ from, to, setFrom, setTo }: { from: string; to: string; setFrom: (s: string) => void; setTo: (s: string) => void }) {
@@ -257,6 +262,67 @@ function Outstanding() {
   );
 }
 
+/** Every demand notice issued, with what the student owes now: paid, waiting, or past the due date. */
+function DemandRegister() {
+  const nav = useNavigate();
+  const [summary, setSummary] = useState<{ total: number; sum: number } | null>(null);
+  const reprint = async (id: number) => {
+    try {
+      openDemandNotices([await api<DemandNoticeDTO>(`/api/demand-notices/${id}`, { busy: 'Opening the notice…' })]);
+    } catch (e) {
+      notifyError(e);
+    }
+  };
+  return (
+    <SectionCard
+      noPadding
+      title={summary ? `${summary.total.toLocaleString()} demand notice${summary.total === 1 ? '' : 's'} · ${mk(summary.sum)} demanded` : 'Demand notices'}
+      subtitle="Issue notices from the late-payments list (bell icon) or a student's page. Click a row to reprint it."
+    >
+      <DataTable<DemandRegisterRow>
+        id="demand-register"
+        source={{ queryKey: ['demand', 'register'], path: '/api/demand-notices' }}
+        onData={(d: any) => setSummary({ total: d.total, sum: d.sums?.amount ?? 0 })}
+        rowKey={(r) => r.id}
+        onRowClick={(r) => reprint(r.id)}
+        columns={[
+          { key: 'noticeNo', label: 'Notice', filter: 'text', nowrap: true },
+          { key: 'issuedDate', label: 'Issued', filter: 'date', nowrap: true, render: (r) => fmtDate(r.issuedDate) },
+          {
+            key: 'studentName',
+            label: 'Student',
+            filter: 'text',
+            render: (r) => (
+              <Link
+                component="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  nav(`/students/${r.studentId}`);
+                }}
+              >
+                {r.studentName}
+              </Link>
+            ),
+          },
+          { key: 'level', label: 'Type', filter: { options: [{ value: '1', label: 'First notice' }, { value: '2', label: 'Second notice' }, { value: '3', label: 'Final demand' }] }, render: (r) => (r.level >= 3 ? 'Final demand' : r.level === 2 ? 'Second notice' : 'First notice') },
+          { key: 'amount', label: 'Demanded', filter: 'number', align: 'right', nowrap: true, render: (r) => mk(r.amount) },
+          { key: 'dueDate', label: 'Pay by', filter: 'date', nowrap: true, render: (r) => fmtDate(r.dueDate) },
+          { key: 'balanceNow', label: 'Owes now', filter: 'number', align: 'right', nowrap: true, render: (r) => mk(r.balanceNow) },
+          {
+            key: 'status',
+            label: 'Status',
+            filter: { options: [{ value: 'OPEN', label: 'Waiting' }, { value: 'OVERDUE', label: 'Past due date' }, { value: 'PAID', label: 'Paid' }] },
+            render: (r) => (
+              <Chip size="small" variant="outlined" color={r.status === 'PAID' ? 'success' : r.status === 'OVERDUE' ? 'error' : 'warning'} label={r.status === 'PAID' ? 'Paid' : r.status === 'OVERDUE' ? 'Past due date' : 'Waiting'} />
+            ),
+          },
+          { key: 'issuedBy', label: 'Issued by', filter: 'text', nowrap: true },
+        ]}
+      />
+    </SectionCard>
+  );
+}
+
 function Enrolments() {
   const [from, setFrom] = useState(firstOfMonth());
   const [to, setTo] = useState(today());
@@ -357,7 +423,7 @@ function OverviewTab() {
 export function ReportsPage() {
   // ?tab= lets the menu bar open a specific report
   const [params, setParams] = useSearchParams();
-  const tab = ['overview', 'weekly', 'takings', 'outstanding', 'enrolments'].includes(params.get('tab') ?? '') ? params.get('tab')! : 'overview';
+  const tab = ['overview', 'weekly', 'takings', 'outstanding', 'demand', 'enrolments'].includes(params.get('tab') ?? '') ? params.get('tab')! : 'overview';
   const setTab = (v: string) => setParams(v === 'overview' ? {} : { tab: v });
   return (
     <>
@@ -377,6 +443,7 @@ export function ReportsPage() {
           <Tab value="weekly" label="Weekly report (PDF)" />
           <Tab value="takings" label="Money received" />
           <Tab value="outstanding" label="Outstanding balances" />
+          <Tab value="demand" label="Demand notices" />
           <Tab value="enrolments" label="Enrolments" />
         </Tabs>
       </Paper>
@@ -384,6 +451,7 @@ export function ReportsPage() {
       {tab === 'weekly' && <Weekly />}
       {tab === 'takings' && <Takings />}
       {tab === 'outstanding' && <Outstanding />}
+      {tab === 'demand' && <DemandRegister />}
       {tab === 'enrolments' && <Enrolments />}
     </>
   );

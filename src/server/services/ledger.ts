@@ -14,6 +14,7 @@ import type {
 import type { TxnKind } from '../../shared/ledger.ts';
 import type { AuthUser } from '../auth.ts';
 import { audit, getSetting, tx, type DB } from '../db/db.ts';
+import { enrolmentEvents } from './history.ts';
 import { getCourse } from './courses.ts';
 import { paged } from './table.ts';
 import { addNotification } from './notifications.ts';
@@ -110,8 +111,8 @@ function txnRows(db: DB, enrolmentIds: number[]): TransactionDTO[] {
   if (!enrolmentIds.length) return [];
   const rows = db
     .prepare(
-      `SELECT t.*, u.full_name AS created_by_name FROM transactions t
-       LEFT JOIN users u ON u.id = t.created_by
+      `SELECT t.*, u.full_name AS created_by_name, v.full_name AS voided_by_name FROM transactions t
+       LEFT JOIN users u ON u.id = t.created_by LEFT JOIN users v ON v.id = t.voided_by
        WHERE t.enrolment_id IN (${enrolmentIds.map(() => '?').join(',')})
        ORDER BY t.id`,
     )
@@ -128,6 +129,8 @@ function txnRows(db: DB, enrolmentIds: number[]): TransactionDTO[] {
     legacy: !!t.legacy,
     voided: !!t.voided,
     voidReason: t.void_reason,
+    voidedAt: t.voided_at,
+    voidedBy: t.voided_by_name,
     createdBy: t.created_by_name,
     createdAt: t.created_at,
   }));
@@ -161,6 +164,7 @@ export function getStudent(db: DB, id: number): StudentDetailDTO {
     balance: e.balance,
     rtdFees: e.rtd_fees,
     transactions: txns.filter((t) => t.enrolmentId === e.id),
+    events: enrolmentEvents(db, e.id),
   }));
   return {
     id: s.id,
@@ -221,10 +225,11 @@ export function updateEnrolment(db: DB, user: AuthUser, id: number, body: z.infe
       if (user.role !== 'ADMIN') throw new HttpError(403, 'Only an administrator can change an existing fee');
       if (!nz(body.feeReason)) throw new HttpError(400, 'A reason is required when changing the course fee');
     }
-    let notes = body.notes === undefined ? before.notes : nz(body.notes);
-    if (body.agreedFee !== undefined && body.agreedFee !== before.agreed_fee) {
-      notes = [notes, `Fee changed ${before.agreed_fee} -> ${body.agreedFee}: ${body.feeReason}`].filter(Boolean).join('\n');
+    if (body.status === 'CANCELLED' && before.status !== 'CANCELLED' && (nz(body.statusReason) ?? '').length < 3) {
+      throw new HttpError(400, 'Please give a reason for cancelling the course');
     }
+    if (body.adjustment && (body.agreedFee === undefined || body.agreedFee === before.agreed_fee)) throw new HttpError(400, 'The adjustment does not change the balance');
+    let notes = body.notes === undefined ? before.notes : nz(body.notes);
     const status = body.status ?? before.status;
     // Remember when the course was finished (cleared again if it is re-opened).
     const completedAt = status === 'COMPLETED' ? (before.status === 'COMPLETED' ? before.completed_at : today()) : null;
@@ -252,7 +257,7 @@ export function updateEnrolment(db: DB, user: AuthUser, id: number, body: z.infe
       addNotification(db, {
         kind: 'ALERT',
         title: 'Course cancelled',
-        body: `${who} - ${courseName} (fee MK ${before.agreed_fee.toLocaleString('en-US')}) cancelled by ${user.fullName}`,
+        body: `${who} - ${courseName} (fee MK ${before.agreed_fee.toLocaleString('en-US')}) cancelled by ${user.fullName}: ${body.statusReason}`,
         link: `/students/${before.student_id}`,
         fromUserId: user.id,
         toRole: 'ADMIN',
@@ -330,13 +335,13 @@ export function voidTransaction(db: DB, user: AuthUser, id: number, reason: stri
       .prepare('SELECT t.*, e.student_id FROM transactions t JOIN enrolments e ON e.id = t.enrolment_id WHERE t.id = ?')
       .get(id) as any;
     if (!t) throw new HttpError(404, 'Transaction not found');
-    if (t.voided) throw new HttpError(400, 'Already voided');
-    db.prepare('UPDATE transactions SET voided = 1, void_reason = ?, voided_by = ? WHERE id = ?').run(reason, user.id, id);
+    if (t.voided) throw new HttpError(400, 'This entry has already been reversed');
+    db.prepare("UPDATE transactions SET voided = 1, void_reason = ?, voided_by = ?, voided_at = datetime('now') WHERE id = ?").run(reason, user.id, id);
     audit(db, user.id, 'void', 'transaction', id, t, { reason });
     addNotification(db, {
       kind: 'ALERT',
-      title: 'Entry voided',
-      body: `${t.kind === 'RTD_FEE' ? 'RTD fee' : t.kind.charAt(0) + t.kind.slice(1).toLowerCase()} of MK ${t.amount.toLocaleString('en-US')}${t.receipt_no ? ` (receipt ${t.receipt_no})` : ''} for ${(db.prepare('SELECT full_name FROM students WHERE id = ?').get(t.student_id) as { full_name: string }).full_name} voided by ${user.fullName}: ${reason}`,
+      title: 'Entry reversed',
+      body: `${t.kind === 'RTD_FEE' ? 'RTD fee' : t.kind.charAt(0) + t.kind.slice(1).toLowerCase()} of MK ${t.amount.toLocaleString('en-US')}${t.receipt_no ? ` (receipt ${t.receipt_no})` : ''} for ${(db.prepare('SELECT full_name FROM students WHERE id = ?').get(t.student_id) as { full_name: string }).full_name} reversed by ${user.fullName}: ${reason}`,
       link: `/students/${t.student_id}`,
       fromUserId: user.id,
       toRole: 'ADMIN',

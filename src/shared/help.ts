@@ -155,6 +155,37 @@ export const HELP_GUIDES: HelpGuide[] = [
     ],
   },
   {
+    id: 'demand',
+    title: 'Demand notices for late payments',
+    audience: 'everyone',
+    summary: 'A demand notice is a formal printed letter asking a student who owes money to pay by a date. Use it for debt follow-up.',
+    steps: [
+      'For one student: open their page and click Demand notice (it shows only when they owe money). Check the amount, then click Issue and print.',
+      'For everyone who is late: click the bell, open the Late payments tab and click "Print demand notices for all". Or click the hammer icon next to one name.',
+      'The notice opens ready to print or save as PDF. Give it to the student or send it, and ask them to sign the "received" line if you hand it over.',
+      'Each notice gets a number (for example DN-000012) and asks for payment within the number of days set in Settings (7 days unless changed).',
+      'If you issue another notice later, it becomes a Second demand notice, then a Final demand notice, which warns that lessons and tests will be suspended and the debt referred for collection.',
+      'Reports > Demand notices lists every notice: who has paid since, who is still waiting, and who is past the due date. Click a row to reprint it.',
+    ],
+    tips: [
+      'While a notice is waiting, the student is taken off the late-payments reminders until the due date.',
+      "Have the school's legal adviser check the wording printed at the bottom (Settings > Printouts).",
+    ],
+  },
+  {
+    id: 'corrections',
+    title: 'Reversals, adjustments and cancellations',
+    audience: 'administrators',
+    summary: 'Mistakes are never deleted. They are corrected with a reversal, an adjustment or a cancellation, and every one shows on the statement.',
+    steps: [
+      "Reverse an entry: on the student's page, click the reverse arrow at the end of the payment, discount, refund or RTD fee, and give a reason. The entry is crossed out and the statement shows it with a matching reversal line dated today.",
+      'Reverse a whole receipt: open the receipt (Receipts > Receipt book) and click Void. Every entry on it is reversed.',
+      'Adjust a balance: click Adjust on the course. Choose Add a charge (for example extra lessons), Write off an amount, or Correct the course fee, enter the amount and a reason. The statement shows an adjustment line.',
+      'Cancel a course: click Edit on the course, choose Cancelled and give a reason. What is still owed is written off and the statement shows the cancellation. Choose Active again to reinstate the course; the written-off amount is charged again.',
+      'Each course on the student page has a "Changes to this account" list showing every adjustment, cancellation and reinstatement, with who made it and why.',
+    ],
+  },
+  {
     id: 'reports',
     title: 'Reports and the weekly report',
     audience: 'everyone',
@@ -195,7 +226,9 @@ export const HELP_GUIDES: HelpGuide[] = [
     summary: 'Administrators look after the price list, staff accounts, printouts, backups and the activity log under Settings.',
     steps: [
       'Settings > Courses & prices: click Prices next to a course to set a new price and the date it starts. Students already enrolled keep their fee.',
-      'Settings > Users: add staff, choose Clerk or Administrator, reset passwords or disable accounts.',
+      'Settings > Courses & prices: the red bin deletes a course nobody has enrolled on. In the Prices window, the red bin deletes a wrong price; every course keeps at least one price.',
+      'Settings > Users: add staff, choose Clerk or Administrator, reset passwords or disable accounts. The red bin removes a user: they can no longer log in, but their name stays on the receipts and records they made.',
+      "Deleting a student: open the student's page and click the red bin next to Edit. This is for students entered by mistake or twice. Students who have receipts in the receipt book can't be deleted; cancel their courses instead. APULE makes a backup first and keeps a copy in the activity log.",
       'Settings > Printouts: choose dot-matrix (ink saving) or colour printing, choose the receipt paper size (A4 by default; A5, Letter or 80 mm roll), and edit the legal notice printed on receipts, statements and reports.',
       'Settings > Backups & data (server only): make a backup now, choose the backup folder, or restore a backup.',
       'Settings > Activity log: see every change made in APULE, who made it and when.',

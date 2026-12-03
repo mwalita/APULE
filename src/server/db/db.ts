@@ -156,6 +156,27 @@ const MIGRATIONS: string[] = [
   /* v3: when a course was finished (for statements) */ `
   ALTER TABLE enrolments ADD COLUMN completed_at TEXT;
   `,
+  /* v4: staff accounts removed but kept for history (receipts and the activity log still name them) */ `
+  ALTER TABLE users ADD COLUMN removed_at TEXT;
+  `,
+  /* v5: when an entry was reversed (shown on statements), and demand notices for late payers */ `
+  ALTER TABLE transactions ADD COLUMN voided_at TEXT;
+  UPDATE transactions SET voided_at = (SELECT MAX(a.at) FROM audit_log a WHERE a.entity = 'transaction' AND a.action = 'void' AND a.entity_id = transactions.id)
+   WHERE voided = 1;
+  UPDATE transactions SET voided_at = created_at WHERE voided = 1 AND voided_at IS NULL;
+
+  CREATE TABLE demand_notices (
+    id            INTEGER PRIMARY KEY,                 -- notice number DN-000001
+    student_id    INTEGER NOT NULL REFERENCES students(id),
+    issued_at     TEXT NOT NULL DEFAULT (datetime('now')),
+    issued_by     INTEGER REFERENCES users(id),
+    level         INTEGER NOT NULL,                     -- 1 first notice, 2 second, 3 or more final demand
+    amount        INTEGER NOT NULL,                     -- total demanded
+    due_date      TEXT NOT NULL,
+    details_json  TEXT NOT NULL                         -- what was printed (courses, balances), so a reprint is identical
+  );
+  CREATE INDEX ix_demand_student ON demand_notices(student_id);
+  `,
 ];
 
 export function openDb(path: string): DB {

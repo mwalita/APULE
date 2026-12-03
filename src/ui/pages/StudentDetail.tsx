@@ -1,11 +1,14 @@
 import AddIcon from '@mui/icons-material/Add';
 import ArrowBackIcon from '@mui/icons-material/ArrowBack';
 import BlockIcon from '@mui/icons-material/Block';
+import UndoIcon from '@mui/icons-material/Undo';
 import DeleteOutlineIcon from '@mui/icons-material/Delete';
 import DescriptionIcon from '@mui/icons-material/Description';
 import EditIcon from '@mui/icons-material/Edit';
 import PaymentsIcon from '@mui/icons-material/Payments';
 import SchoolIcon from '@mui/icons-material/School';
+import TuneIcon from '@mui/icons-material/Tune';
+import GavelIcon from '@mui/icons-material/Gavel';
 import {
   Alert,
   Autocomplete,
@@ -34,13 +37,17 @@ import {
   Typography,
 } from '@mui/material';
 import { useEffect, useMemo, useState } from 'react';
-import { Link as RouterLink, useParams, useSearchParams } from 'react-router-dom';
-import type { CourseDTO, EnrolmentDTO, ReceiptDTO, StudentDetailDTO, TransactionDTO } from '../../shared/api.ts';
+import { Link as RouterLink, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import type { AccountEventDTO, CourseDTO, EnrolmentDTO, ReceiptDTO, StudentDetailDTO, TransactionDTO } from '../../shared/api.ts';
 import { ReceiptDialog } from '../components/Receipt.tsx';
+import { openDemandNotices } from '../components/DemandNotice.tsx';
+import type { DemandNoticeDTO, DemandRegisterRow } from '../../server/services/demand.ts';
+import { api } from '../api.ts';
 import { DataTable } from '../components/DataTable.tsx';
-import { BalanceChip, DateField, InitialsAvatar, MoneyField, PageBanner, StatTile } from '../components/ui.tsx';
+import { AccentBar, BalanceChip, DateField, InitialsAvatar, MoneyField, PageBanner, StatTile } from '../components/ui.tsx';
 import { BLUE } from '../theme.ts';
-import { fmtDate, isAdmin, KIND_LABEL, mk, today, useApi, useApiMutation } from '../util.tsx';
+import { fmtDate, isAdmin, KIND_LABEL, mk, notifyError, notifyOk, today, useApi, useApiMutation } from '../util.tsx';
+import { queryClient } from '../api.ts';
 import { StudentFormDialog } from './Students.tsx';
 import { useUnsavedChanges } from '../session.tsx';
 
@@ -53,6 +60,8 @@ export function StudentDetailPage() {
   const [paying, setPaying] = useState<number | null>(null);
   const [receipt, setReceipt] = useState<ReceiptDTO | null>(null);
   const [showReceipt, setShowReceipt] = useState<number | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const [demanding, setDemanding] = useState(false);
 
   useEffect(() => {
     if (search.get('enrol')) {
@@ -83,12 +92,24 @@ export function StudentDetailPage() {
         }
         actions={
           <>
+            {isAdmin() && (
+              <Tooltip title="Delete this student (administrators only)">
+                <IconButton color="error" aria-label="Delete student" onClick={() => setDeleting(true)}>
+                  <DeleteOutlineIcon />
+                </IconButton>
+              </Tooltip>
+            )}
             <Button variant="outlined" startIcon={<EditIcon />} onClick={() => setEditing(true)}>
               Edit
             </Button>
             <Button variant="outlined" startIcon={<DescriptionIcon />} component={RouterLink} to={`/receipts?tab=statements&student=${id}`}>
               Statement
             </Button>
+            {s.balance > 0 && (
+              <Button variant="outlined" color="warning" startIcon={<GavelIcon />} onClick={() => setDemanding(true)}>
+                Demand notice
+              </Button>
+            )}
             <Button variant="outlined" startIcon={<SchoolIcon />} onClick={() => setEnrolling(true)}>
               Enrol
             </Button>
@@ -103,6 +124,7 @@ export function StudentDetailPage() {
           </>
         }
       />
+      {deleting && <DeleteStudentDialog studentId={id} name={s.fullName} onClose={() => setDeleting(false)} />}
 
       <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 2, mb: 3 }}>
         <StatTile label="Balance" sublabel={s.balance > 0 ? 'still to pay' : s.balance < 0 ? 'in credit' : 'fully paid'} value={mk(Math.abs(s.balance))} color={s.balance > 0 ? '#B42318' : s.balance < 0 ? '#B54708' : '#027A48'} />
@@ -120,6 +142,8 @@ export function StudentDetailPage() {
       {s.enrolments.map((e) => (
         <EnrolmentCard key={e.id} e={e} studentId={id} onPay={() => setPaying(e.id)} onShowReceipt={setShowReceipt} />
       ))}
+      <DemandNoticeList studentId={id} />
+      {demanding && <IssueDemandDialog studentId={id} name={s.fullName} balance={s.balance} onClose={() => setDemanding(false)} />}
 
       <StudentFormDialog
         open={editing}
@@ -170,11 +194,19 @@ function Stat({ label, value }: { label: string; value: string }) {
 function EnrolmentCard({ e, studentId, onPay, onShowReceipt }: { e: EnrolmentDTO; studentId: number; onPay: () => void; onShowReceipt: (n: number) => void }) {
   const [voiding, setVoiding] = useState<TransactionDTO | null>(null);
   const [editing, setEditing] = useState(false);
+  const [adjusting, setAdjusting] = useState(false);
   return (
-    <Card sx={{ mb: 2, ...(e.status === 'CANCELLED' ? { opacity: 0.7 } : {}) }}>
+    <Card
+      sx={{
+        mb: 2,
+        ...(e.status === 'CANCELLED' ? { opacity: 0.7 } : {}),
+      }}
+    >
       <CardContent>
         <Stack sx={{ justifyContent: 'space-between', alignItems: 'center' }} direction="row">
           <Stack sx={{ alignItems: 'center' }} direction="row" spacing={1.5}>
+            {/* bar colour: blue running, teal completed, grey cancelled */}
+            <AccentBar color={e.status === 'CANCELLED' ? '#98A2B3' : e.status === 'COMPLETED' ? '#0E9384' : BLUE.main} sx={{ mr: -0.5 }} />
             <Typography variant="h6">{e.courseName}</Typography>
             <BalanceChip balance={e.balance} cancelled={e.status === 'CANCELLED'} />
             {e.status === 'COMPLETED' && <Chip size="small" label="Completed" color="primary" variant="outlined" />}
@@ -184,6 +216,11 @@ function EnrolmentCard({ e, studentId, onPay, onShowReceipt }: { e: EnrolmentDTO
             {e.status !== 'CANCELLED' && (
               <Button size="small" variant="contained" startIcon={<PaymentsIcon />} onClick={onPay}>
                 Record payment
+              </Button>
+            )}
+            {isAdmin() && e.status !== 'CANCELLED' && (
+              <Button size="small" startIcon={<TuneIcon />} onClick={() => setAdjusting(true)}>
+                Adjust
               </Button>
             )}
             <Button size="small" startIcon={<EditIcon />} onClick={() => setEditing(true)}>
@@ -205,6 +242,7 @@ function EnrolmentCard({ e, studentId, onPay, onShowReceipt }: { e: EnrolmentDTO
             {e.notes}
           </Typography>
         )}
+        {e.events.length > 0 && <AccountChanges events={e.events} />}
         {e.transactions.length > 0 && (
           <>
             <Divider sx={{ my: 1.5 }} />
@@ -212,7 +250,7 @@ function EnrolmentCard({ e, studentId, onPay, onShowReceipt }: { e: EnrolmentDTO
               id="student-transactions"
               rows={e.transactions}
               rowKey={(t) => t.id}
-              rowSx={(t) => (t.voided ? { '& td': { textDecoration: 'line-through', color: 'text.disabled' } } : undefined)}
+              rowSx={(t) => (t.voided ? { '& td:not(:nth-last-of-type(2))': { textDecoration: 'line-through', color: 'text.disabled' } } : undefined)}
               columns={[
                 { key: 'date', label: 'Date', filter: 'date', nowrap: true, render: (t) => t.date ?? '-' },
                 {
@@ -237,15 +275,30 @@ function EnrolmentCard({ e, studentId, onPay, onShowReceipt }: { e: EnrolmentDTO
                 { key: 'amount', label: 'Amount', filter: 'number', align: 'right', nowrap: true, render: (t) => mk(t.amount) },
                 { key: 'method', label: 'Method', filter: { options: [{ value: 'CASH', label: 'Cash' }, { value: 'MOBILE', label: 'Mobile' }, { value: 'BANK', label: 'Bank' }] }, render: (t) => t.method ?? '' },
                 { key: 'createdBy', label: 'Recorded by', filter: 'text', value: (t) => (t.legacy ? 'Imported' : t.createdBy), render: (t) => (t.legacy ? 'Imported' : t.createdBy) },
-                { key: 'note', label: 'Note', filter: 'text', value: (t) => (t.voided ? `VOID: ${t.voidReason}` : t.note), render: (t) => (t.voided ? `VOID: ${t.voidReason}` : t.note) },
+                {
+                  key: 'note',
+                  label: 'Note',
+                  filter: 'text',
+                  value: (t) => (t.voided ? `Reversed ${t.voidReason ?? ''}` : t.note),
+                  render: (t) =>
+                    t.voided ? (
+                      <Box component="span" sx={{ textDecoration: 'none', display: 'inline-block', color: 'error.main' }}>
+                        <b>Reversed</b>
+                        {t.voidedAt ? ` ${fmtDate(t.voidedAt.slice(0, 10))}` : ''}
+                        {t.voidedBy ? ` by ${t.voidedBy}` : ''}: {t.voidReason}
+                      </Box>
+                    ) : (
+                      t.note
+                    ),
+                },
                 {
                   key: 'void',
                   label: '',
                   render: (t) =>
                     isAdmin() && !t.voided ? (
-                      <Tooltip title="Void (cancel) this entry">
+                      <Tooltip title="Reverse this entry">
                         <IconButton size="small" color="error" onClick={() => setVoiding(t)}>
-                          <BlockIcon fontSize="small" />
+                          <UndoIcon fontSize="small" />
                         </IconButton>
                       </Tooltip>
                     ) : null,
@@ -257,24 +310,258 @@ function EnrolmentCard({ e, studentId, onPay, onShowReceipt }: { e: EnrolmentDTO
       </CardContent>
       <VoidDialog txn={voiding} studentId={studentId} onClose={() => setVoiding(null)} />
       <EditEnrolmentDialog e={e} studentId={studentId} open={editing} onClose={() => setEditing(false)} />
+      {adjusting && <AdjustDialog e={e} studentId={studentId} onClose={() => setAdjusting(false)} />}
     </Card>
   );
 }
 
+const EVENT_TONE: Record<AccountEventDTO['type'], 'error' | 'success' | 'info' | 'secondary' | 'default'> = {
+  CANCELLED: 'error',
+  REINSTATED: 'success',
+  COMPLETED: 'info',
+  REOPENED: 'default',
+  ADJUSTMENT: 'secondary',
+};
+
+/** Adjustments, cancellations, reinstatements and completions for one course, newest first. */
+function AccountChanges({ events }: { events: AccountEventDTO[] }) {
+  return (
+    <Box sx={{ mt: 1.5, p: 1.5, border: '1px solid', borderColor: 'divider', borderRadius: 1, bgcolor: '#FCFCFD' }}>
+      <Typography variant="overline" color="text.secondary" sx={{ lineHeight: 1.5 }}>
+        Changes to this account
+      </Typography>
+      <Stack spacing={0.75} sx={{ mt: 0.5 }}>
+        {[...events].reverse().map((x, i) => (
+          <Stack key={i} direction="row" spacing={1.5} sx={{ alignItems: 'baseline' }}>
+            <Typography variant="body2" color="text.secondary" sx={{ width: 92, flexShrink: 0 }}>
+              {fmtDate(x.date)}
+            </Typography>
+            <Chip size="small" variant="outlined" color={EVENT_TONE[x.type]} label={x.title} sx={{ flexShrink: 0 }} />
+            <Typography variant="body2">
+              {x.feeFrom !== undefined && x.feeTo !== undefined && (
+                <b>
+                  {x.feeTo > x.feeFrom ? '+' : '−'}
+                  {mk(Math.abs(x.feeTo - x.feeFrom))} (fee {mk(x.feeFrom)} → {mk(x.feeTo)}){' '}
+                </b>
+              )}
+              {x.reason}
+              {x.by && (
+                <Typography component="span" variant="body2" color="text.secondary">
+                  {' '}
+                  · {x.by}
+                </Typography>
+              )}
+            </Typography>
+          </Stack>
+        ))}
+      </Stack>
+    </Box>
+  );
+}
+
+/** Adjust a course balance: add a charge, write off an amount, or correct the fee. Shown on the statement as an adjustment. */
+function AdjustDialog({ e, studentId, onClose }: { e: EnrolmentDTO; studentId: number; onClose: () => void }) {
+  const [kind, setKind] = useState<'CHARGE' | 'WRITE_OFF' | 'CORRECTION'>('CHARGE');
+  const [amount, setAmount] = useState<number | ''>('');
+  const [reason, setReason] = useState('');
+  const newFee = amount === '' ? null : kind === 'CHARGE' ? e.agreedFee + amount : kind === 'WRITE_OFF' ? e.agreedFee - amount : amount;
+  const m = useApiMutation<object>('PATCH', `/api/enrolments/${e.id}`, [['student', studentId], ['students'], ['statement'], ['reports']], () => {
+    notifyOk('Adjustment saved');
+    onClose();
+  });
+  const invalid = newFee === null || newFee < 0 || newFee === e.agreedFee || reason.trim().length < 3;
+  return (
+    <Dialog open onClose={onClose} fullWidth maxWidth="sm">
+      <DialogTitle>Adjust {e.courseName}</DialogTitle>
+      <DialogContent>
+        <Stack spacing={2} sx={{ pt: 1 }}>
+          <TextField select label="Type of adjustment" value={kind} onChange={(ev) => setKind(ev.target.value as typeof kind)}>
+            <MenuItem value="CHARGE">Add a charge (e.g. extra lessons) - the balance goes up</MenuItem>
+            <MenuItem value="WRITE_OFF">Write off an amount - the balance goes down</MenuItem>
+            <MenuItem value="CORRECTION">Correct the course fee (enter the right fee)</MenuItem>
+          </TextField>
+          <MoneyField label={kind === 'CORRECTION' ? 'Correct course fee' : 'Amount'} autoFocus value={amount} onChange={setAmount} />
+          <TextField label="Reason" required placeholder={kind === 'CHARGE' ? 'e.g. 5 extra lessons' : kind === 'WRITE_OFF' ? 'e.g. Agreed by the director' : 'e.g. Fee typed wrongly'} value={reason} onChange={(ev) => setReason(ev.target.value)} />
+          {newFee !== null && (
+            <Alert severity={newFee < 0 ? 'error' : 'info'}>
+              {newFee < 0
+                ? 'The write-off is bigger than the course fee.'
+                : `Course fee ${mk(e.agreedFee)} → ${mk(newFee)}. Balance ${mk(e.balance)} → ${mk(e.balance + newFee - e.agreedFee)}.`}
+            </Alert>
+          )}
+        </Stack>
+      </DialogContent>
+      <DialogActions sx={{ px: 3, pb: 2 }}>
+        <Button onClick={onClose}>Cancel</Button>
+        <Button variant="contained" disabled={invalid || m.isPending} onClick={() => m.mutate({ agreedFee: newFee, feeReason: reason, adjustment: kind })}>
+          Save adjustment
+        </Button>
+      </DialogActions>
+    </Dialog>
+  );
+}
+
+async function reprintDemand(id: number) {
+  try {
+    openDemandNotices([await api<DemandNoticeDTO>(`/api/demand-notices/${id}`, { busy: 'Opening the notice…' })]);
+  } catch (e) {
+    notifyError(e);
+  }
+}
+
+const DEMAND_STATUS: Record<DemandRegisterRow['status'], { label: string; color: 'success' | 'warning' | 'error' }> = {
+  PAID: { label: 'Paid', color: 'success' },
+  OPEN: { label: 'Waiting', color: 'warning' },
+  OVERDUE: { label: 'Past due date', color: 'error' },
+};
+
+/** Demand notices already issued to this student, with reprint. */
+function DemandNoticeList({ studentId }: { studentId: number }) {
+  const { data } = useApi<{ rows: DemandRegisterRow[]; total: number }>(['demand', 'student', studentId], `/api/students/${studentId}/demand-notices?limit=100`);
+  if (!data?.rows.length) return null;
+  return (
+    <Card sx={{ mb: 2 }}>
+      <CardContent>
+        <Typography variant="h6" sx={{ mb: 1 }}>
+          Demand notices
+        </Typography>
+        <Table size="small">
+          <TableHead>
+            <TableRow>
+              <TableCell>Notice</TableCell>
+              <TableCell>Issued</TableCell>
+              <TableCell>Type</TableCell>
+              <TableCell align="right">Amount demanded</TableCell>
+              <TableCell>Pay by</TableCell>
+              <TableCell>Issued by</TableCell>
+              <TableCell>Status</TableCell>
+              <TableCell />
+            </TableRow>
+          </TableHead>
+          <TableBody>
+            {data.rows.map((n) => (
+              <TableRow key={n.id}>
+                <TableCell>{n.noticeNo}</TableCell>
+                <TableCell>{fmtDate(n.issuedDate)}</TableCell>
+                <TableCell>{n.level >= 3 ? 'Final demand' : n.level === 2 ? 'Second notice' : 'First notice'}</TableCell>
+                <TableCell align="right">{mk(n.amount)}</TableCell>
+                <TableCell>{fmtDate(n.dueDate)}</TableCell>
+                <TableCell>{n.issuedBy}</TableCell>
+                <TableCell>
+                  <Chip size="small" variant="outlined" color={DEMAND_STATUS[n.status].color} label={DEMAND_STATUS[n.status].label} />
+                </TableCell>
+                <TableCell align="right">
+                  <Button size="small" onClick={() => reprintDemand(n.id)}>
+                    Reprint
+                  </Button>
+                </TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      </CardContent>
+    </Card>
+  );
+}
+
+/** Confirm, issue and print a demand notice for what the student owes now. */
+function IssueDemandDialog({ studentId, name, balance, onClose }: { studentId: number; name: string; balance: number; onClose: () => void }) {
+  const { data: settings } = useApi<Record<string, string>>(['settings'], '/api/settings');
+  const { data: earlier } = useApi<{ total: number }>(['demand', 'student', studentId, 'count'], `/api/students/${studentId}/demand-notices?limit=1`);
+  const days = Number(settings?.demand_days) || 7;
+  const level = (earlier?.total ?? 0) + 1;
+  const kind = level >= 3 ? 'a final demand notice' : level === 2 ? 'a second demand notice' : 'a demand notice';
+  const m = useApiMutation<undefined, DemandNoticeDTO>('POST', `/api/students/${studentId}/demand-notices`, [['demand'], ['reminders'], ['student', studentId]], (n) => {
+    onClose();
+    openDemandNotices([n]);
+  });
+  return (
+    <Dialog open onClose={onClose} fullWidth maxWidth="xs">
+      <DialogTitle>Demand notice for {name}</DialogTitle>
+      <DialogContent>
+        <Typography variant="body2">
+          Issue {kind} for <b>{mk(balance)}</b>, to be paid within <b>{days} days</b>? It gets a notice number and is kept in Reports → Demand notices. The
+          late-payment reminder for {name} is put on hold until the due date.
+        </Typography>
+        {level >= 3 && (
+          <Alert severity="warning" sx={{ mt: 2 }}>
+            This will be the final demand: it says lessons and tests will be suspended and the debt referred for collection.
+          </Alert>
+        )}
+      </DialogContent>
+      <DialogActions sx={{ px: 3, pb: 2 }}>
+        <Button onClick={onClose}>Cancel</Button>
+        <Button variant="contained" color="warning" startIcon={<GavelIcon />} disabled={m.isPending} onClick={() => m.mutate(undefined)}>
+          Issue and print
+        </Button>
+      </DialogActions>
+    </Dialog>
+  );
+}
+
+/** Permanently deletes a student. Refused (with the reason) when the student has receipts in the receipt book. */
+function DeleteStudentDialog({ studentId, name, onClose }: { studentId: number; name: string; onClose: () => void }) {
+  const navigate = useNavigate();
+  const { data: check } = useApi<{ canDelete: boolean; receipts: number; enrolments: number; payments: number; reason?: string }>(
+    ['student', studentId, 'removal'],
+    `/api/students/${studentId}/removal`,
+  );
+  const [reason, setReason] = useState('');
+  const [confirm, setConfirm] = useState('');
+  const m = useApiMutation<object>('DELETE', `/api/students/${studentId}`, [['students'], ['receipts'], ['reports'], ['dashboard'], ['notifications']], () => {
+    queryClient.removeQueries({ queryKey: ['student', studentId] });
+    notifyOk(`${name} was deleted`);
+    navigate('/students', { replace: true });
+  });
+  const typedOk = confirm.trim().toLowerCase() === 'delete';
+  return (
+    <Dialog open onClose={onClose} fullWidth maxWidth="sm">
+      <DialogTitle>Delete {name}?</DialogTitle>
+      <DialogContent>
+        {!check ? null : !check.canDelete ? (
+          <Alert severity="info">{check.reason}</Alert>
+        ) : (
+          <Stack spacing={2} sx={{ pt: 0.5 }}>
+            <Alert severity="warning">
+              This permanently removes {name}
+              {check.enrolments ? ` with ${check.enrolments} course${check.enrolments === 1 ? '' : 's'}` : ''}
+              {check.payments ? ` and ${check.payments} imported payment${check.payments === 1 ? '' : 's'}` : ''}. Use it for students entered by mistake or twice. A
+              backup is made first, and a full copy is kept in the activity log.
+            </Alert>
+            <TextField label="Reason" required autoFocus placeholder="e.g. Entered twice" value={reason} onChange={(e) => setReason(e.target.value)} />
+            <TextField label='Type "delete" to confirm' value={confirm} onChange={(e) => setConfirm(e.target.value)} />
+          </Stack>
+        )}
+      </DialogContent>
+      <DialogActions sx={{ px: 3, pb: 2 }}>
+        <Button onClick={onClose}>{check && !check.canDelete ? 'Close' : 'Cancel'}</Button>
+        {check?.canDelete && (
+          <Button color="error" variant="contained" startIcon={<DeleteOutlineIcon />} disabled={reason.trim().length < 3 || !typedOk || m.isPending} onClick={() => m.mutate({ reason })}>
+            Delete student
+          </Button>
+        )}
+      </DialogActions>
+    </Dialog>
+  );
+}
+
+/** Reverses (voids) an entry. It stays in the history; statements show it with a matching reversal line. */
 function VoidDialog({ txn, studentId, onClose }: { txn: TransactionDTO | null; studentId: number; onClose: () => void }) {
   const [reason, setReason] = useState('');
-  const m = useApiMutation<object>('POST', () => `/api/transactions/${txn!.id}/void`, [['student', studentId], ['students']], () => {
+  const m = useApiMutation<object>('POST', () => `/api/transactions/${txn!.id}/void`, [['student', studentId], ['students'], ['receipts'], ['statement'], ['reports']], () => {
+    notifyOk('Entry reversed');
     setReason('');
     onClose();
   });
   return (
     <Dialog open={!!txn} onClose={onClose} fullWidth maxWidth="xs">
-      <DialogTitle>Void entry</DialogTitle>
+      <DialogTitle>Reverse entry</DialogTitle>
       {txn && (
         <DialogContent>
           <Typography variant="body2" sx={{ mb: 2 }}>
-            Void the {KIND_LABEL[txn.kind].toLowerCase()} of {mk(txn.amount)}
-            {txn.receiptNo ? ` (receipt ${txn.receiptNo})` : ''}? It stays in the history, crossed out, and no longer counts.
+            Reverse the {KIND_LABEL[txn.kind].toLowerCase()} of {mk(txn.amount)}
+            {txn.receiptNo ? ` (receipt ${txn.receiptNo})` : ''}? It stays in the history, crossed out, and no longer counts. The statement shows it
+            together with a reversal line dated today.
           </Typography>
           <TextField label="Reason" required autoFocus value={reason} onChange={(e) => setReason(e.target.value)} />
         </DialogContent>
@@ -282,7 +569,7 @@ function VoidDialog({ txn, studentId, onClose }: { txn: TransactionDTO | null; s
       <DialogActions sx={{ px: 3, pb: 2 }}>
         <Button onClick={onClose}>Cancel</Button>
         <Button color="error" variant="contained" disabled={reason.trim().length < 3 || m.isPending} onClick={() => m.mutate({ reason })}>
-          Void
+          Reverse
         </Button>
       </DialogActions>
     </Dialog>
@@ -351,7 +638,13 @@ function EditEnrolmentDialog({ e, studentId, open, onClose }: { e: EnrolmentDTO;
     }
   }, [open, e]);
   const feeChanged = fee !== e.agreedFee;
-  const m = useApiMutation<object>('PATCH', `/api/enrolments/${e.id}`, [['student', studentId], ['students']], onClose);
+  const [statusReason, setStatusReason] = useState('');
+  useEffect(() => {
+    if (open) setStatusReason('');
+  }, [open]);
+  const cancelling = status === 'CANCELLED' && e.status !== 'CANCELLED';
+  const reinstating = e.status === 'CANCELLED' && status !== 'CANCELLED';
+  const m = useApiMutation<object>('PATCH', `/api/enrolments/${e.id}`, [['student', studentId], ['students'], ['statement']], onClose);
   return (
     <Dialog open={open} onClose={onClose} fullWidth maxWidth="sm">
       <DialogTitle>Edit {e.courseName}</DialogTitle>
@@ -369,6 +662,20 @@ function EditEnrolmentDialog({ e, studentId, open, onClose }: { e: EnrolmentDTO;
             value={fee}
             onChange={setFee}
           />
+          {cancelling && (
+            <Alert severity="warning">
+              Cancelling writes off what is still owed ({mk(Math.max(0, e.balance))}). The statement shows the cancellation, and reinstating the course
+              later charges it again.
+            </Alert>
+          )}
+          {(cancelling || reinstating) && (
+            <TextField
+              label={cancelling ? 'Reason for cancelling' : 'Reason for reinstating'}
+              required={cancelling}
+              value={statusReason}
+              onChange={(ev) => setStatusReason(ev.target.value)}
+            />
+          )}
           {feeChanged && <TextField label="Reason for changing the fee" required value={reason} onChange={(ev) => setReason(ev.target.value)} />}
           <TextField label="Notes" multiline minRows={2} value={notes} onChange={(ev) => setNotes(ev.target.value)} />
         </Stack>
@@ -377,8 +684,15 @@ function EditEnrolmentDialog({ e, studentId, open, onClose }: { e: EnrolmentDTO;
         <Button onClick={onClose}>Cancel</Button>
         <Button
           variant="contained"
-          disabled={m.isPending || fee === ''}
-          onClick={() => m.mutate({ status, notes, ...(feeChanged ? { agreedFee: fee, feeReason: reason } : {}) })}
+          disabled={m.isPending || fee === '' || (cancelling && statusReason.trim().length < 3)}
+          onClick={() =>
+            m.mutate({
+              status,
+              notes,
+              ...(cancelling || reinstating ? { statusReason } : {}),
+              ...(feeChanged ? { agreedFee: fee, feeReason: reason, adjustment: 'CORRECTION' } : {}),
+            })
+          }
         >
           Save
         </Button>

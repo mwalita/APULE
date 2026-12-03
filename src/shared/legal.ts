@@ -3,7 +3,7 @@
  * Administrators can replace them in Settings → Printouts. These defaults are a starting point
  * and should be reviewed by the school's legal adviser before use.
  */
-export type LegalDoc = 'receipt' | 'statement' | 'report';
+export type LegalDoc = 'receipt' | 'statement' | 'report' | 'demand';
 
 export const LEGAL_DEFAULTS: Record<LegalDoc, string> = {
   receipt:
@@ -17,6 +17,12 @@ export const LEGAL_DEFAULTS: Record<LegalDoc, string> = {
     'recorded, are not included. This statement is not a receipt. Please report any difference within 14 days of the statement date, quoting your receipt ' +
     'numbers. The school may correct errors at any time. Any balance due must be paid in full before the final driving test is booked or a completion ' +
     'certificate is issued.',
+  demand:
+    'This notice is a formal demand for payment of the amount shown, which is due under the course agreement between you and APULE Driving School. ' +
+    'If you have already paid, please bring your receipt to the office so that our records can be corrected, and ignore this notice. ' +
+    'If you dispute the amount, contact the office in writing before the due date. If payment is not received by the due date, the school may suspend ' +
+    'lessons and the booking of tests, withhold completion documents, and refer the debt for collection or legal recovery, and reasonable costs of ' +
+    'recovery may be added where the law allows. This notice is not a receipt.',
   report:
     'CONFIDENTIAL - for the internal use of APULE Driving School management only. This report contains personal and financial information about students ' +
     'and must be stored securely and not copied or shared outside the school. Figures are based on records entered in APULE at the time of printing and may ' +
@@ -27,4 +33,5 @@ export const LEGAL_SETTING_KEY: Record<LegalDoc, string> = {
   receipt: 'legal_receipt',
   statement: 'legal_statement',
   report: 'legal_report',
+  demand: 'legal_demand',
 };

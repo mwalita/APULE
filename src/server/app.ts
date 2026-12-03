@@ -50,6 +50,8 @@ import {
 } from './services/notifications.ts';
 import { enrolmentsReport, EXPORTS, exportXlsx, outstandingPaged, RangeQuery, takings } from './services/reports.ts';
 import { paged } from './services/table.ts';
+import { BulkDemandBody, getDemandNotice, issueDemandNotice, issueDemandNotices, listDemandNotices } from './services/demand.ts';
+import { deleteCourse, deletePrice, deleteStudent, removeUser, studentRemovalCheck } from './services/removal.ts';
 import { addPrice, ensureCourse, getCourse, listCourses, priceHistory } from './services/courses.ts';
 import {
   createStudent,
@@ -63,6 +65,8 @@ import {
   updateStudent,
   voidTransaction,
 } from './services/ledger.ts';
+
+const DeleteStudentBody = z.object({ reason: z.string().trim().min(3, 'Please give a reason (at least 3 characters)').max(500) });
 
 export interface ServerOptions {
   dbPath: string;
@@ -232,7 +236,7 @@ export function createServer(opts: ServerOptions): ApuleServer {
 
   // ------------------------------------------------------------ users (admin)
   app.get('/api/users', admin, async () =>
-    (db.prepare('SELECT * FROM users ORDER BY username').all() as any[]).map(userToDTO),
+    (db.prepare('SELECT * FROM users WHERE removed_at IS NULL ORDER BY username').all() as any[]).map(userToDTO),
   );
 
   app.post('/api/users', admin, async (req, reply) => {
@@ -272,6 +276,13 @@ export function createServer(opts: ServerOptions): ApuleServer {
     });
     notify({ entity: 'user', id });
     return { ok: true };
+  });
+
+  app.delete('/api/users/:id', admin, async (req) => {
+    const id = idParam(req);
+    const r = removeUser(db, req.user!, id);
+    notify({ entity: 'user', id });
+    return r;
   });
 
   // ------------------------------------------------------------ courses & prices
@@ -325,6 +336,19 @@ export function createServer(opts: ServerOptions): ApuleServer {
     return reply.code(201).send(getCourse(db, id));
   });
 
+  app.delete('/api/courses/:id', admin, async (req) => {
+    const id = idParam(req);
+    deleteCourse(db, req.user!, id);
+    notify({ entity: 'course', id });
+    return { ok: true };
+  });
+
+  app.delete('/api/prices/:id', admin, async (req) => {
+    const { courseTypeId } = deletePrice(db, req.user!, idParam(req));
+    notify({ entity: 'course', id: courseTypeId });
+    return getCourse(db, courseTypeId);
+  });
+
   // ------------------------------------------------------------ students
   app.get('/api/students', anyUser, async (req) => {
     const q = parse(StudentSearchQuery, req.query);
@@ -345,6 +369,39 @@ export function createServer(opts: ServerOptions): ApuleServer {
     notify({ entity: 'student', id });
     return getStudent(db, id);
   });
+
+  /** Can this student be deleted? (No receipts in the receipt book.) */
+  app.get('/api/students/:id/removal', admin, async (req) => studentRemovalCheck(db, idParam(req)));
+
+  app.delete('/api/students/:id', admin, async (req) => {
+    const id = idParam(req);
+    const { reason } = parse(DeleteStudentBody, req.body ?? {});
+    if (!studentRemovalCheck(db, id).canDelete) deleteStudent(db, req.user!, id, reason); // throws the explanation
+    // safety copy first, on the server computer
+    const dir = backupDir();
+    if (dir) {
+      await runBackup(db, dir);
+      setSetting(db, 'last_backup_at', String(Date.now()));
+    }
+    deleteStudent(db, req.user!, id, reason);
+    notify({ entity: 'student', id });
+    return { ok: true };
+  });
+
+  // ------------------------------------------------------------ demand notices (late payments)
+  app.post('/api/students/:id/demand-notices', anyUser, async (req, reply) => {
+    const n = issueDemandNotice(db, req.user!, idParam(req));
+    notify({ entity: 'student', id: n.student.id });
+    return reply.code(201).send(n);
+  });
+  app.get('/api/students/:id/demand-notices', anyUser, async (req) => listDemandNotices(db, req.query as Record<string, unknown>, idParam(req)));
+  app.post('/api/demand-notices', anyUser, async (req, reply) => {
+    const r = issueDemandNotices(db, req.user!, parse(BulkDemandBody, req.body).studentIds);
+    notify({ entity: 'student' });
+    return reply.code(201).send(r);
+  });
+  app.get('/api/demand-notices', anyUser, async (req) => listDemandNotices(db, req.query as Record<string, unknown>));
+  app.get('/api/demand-notices/:id', anyUser, async (req) => getDemandNotice(db, idParam(req)));
 
   app.post('/api/students/:id/enrolments', anyUser, async (req, reply) => {
     const id = idParam(req);
@@ -492,8 +549,10 @@ export function createServer(opts: ServerOptions): ApuleServer {
     'legal_receipt',
     'legal_statement',
     'legal_report',
+    'legal_demand',
+    'demand_days', // days given to pay on a demand notice (default 7)
   ] as const;
-  const LONG_SETTINGS = new Set<string>(['legal_receipt', 'legal_statement', 'legal_report']);
+  const LONG_SETTINGS = new Set<string>(['legal_receipt', 'legal_statement', 'legal_report', 'legal_demand']);
   app.get('/api/settings', anyUser, async () =>
     Object.fromEntries(SETTING_KEYS.map((k) => [k, getSetting(db, k) ?? ''])),
   );

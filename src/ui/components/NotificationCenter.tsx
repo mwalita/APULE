@@ -10,6 +10,7 @@ import MailIcon from '@mui/icons-material/Mail';
 import NotificationsIcon from '@mui/icons-material/Notifications';
 import PhoneIcon from '@mui/icons-material/Phone';
 import ScheduleIcon from '@mui/icons-material/Schedule';
+import GavelIcon from '@mui/icons-material/Gavel';
 import SendIcon from '@mui/icons-material/Send';
 import WarningAmberIcon from '@mui/icons-material/WarningAmber';
 import {
@@ -42,7 +43,9 @@ import { useNavigate } from 'react-router-dom';
 import type { LatePayer, NotificationDTO } from '../../server/services/notifications.ts';
 import { api, currentUser, onIncomingMessage, queryClient } from '../api.ts';
 import { BLUE } from '../theme.ts';
-import { fmtDate, fmtDateTime, mk, notify, notifyError, useApi } from '../util.tsx';
+import { fmtDate, fmtDateTime, mk, notify, notifyError, notifyOk, useApi } from '../util.tsx';
+import { openDemandNotices } from './DemandNotice.tsx';
+import type { DemandNoticeDTO } from '../../server/services/demand.ts';
 import { useUnsavedChanges } from '../session.tsx';
 
 // ------------------------------------------------------------ open/close from anywhere (e.g. the status bar)
@@ -292,6 +295,21 @@ function RemindersTab() {
   const { data } = useLatePayers();
   const nav = useNavigate();
   const [snoozing, setSnoozing] = useState<LatePayer | null>(null);
+  const [confirmAll, setConfirmAll] = useState(false);
+  const issue = async (ids: number[]) => {
+    try {
+      const r =
+        ids.length === 1
+          ? { notices: [await api<DemandNoticeDTO>(`/api/students/${ids[0]}/demand-notices`, { method: 'POST', busy: 'Preparing the demand notice…' })], skipped: 0 }
+          : await api<{ notices: DemandNoticeDTO[]; skipped: number }>('/api/demand-notices', { method: 'POST', body: { studentIds: ids }, busy: 'Preparing demand notices…' });
+      ['reminders', 'student', 'demand'].forEach((k) => queryClient.invalidateQueries({ queryKey: [k] }));
+      if (r.skipped) notifyOk(`${r.skipped} student${r.skipped === 1 ? '' : 's'} no longer owe anything and were skipped`);
+      closeNotifications();
+      openDemandNotices(r.notices);
+    } catch (e) {
+      notifyError(e);
+    }
+  };
   return (
     <>
       <Box sx={{ px: 2, py: 1.5, bgcolor: '#FFF8E1' }}>
@@ -302,22 +320,55 @@ function RemindersTab() {
               : `Nobody is behind on payments (no payment for ${data.days}+ days).`
             : 'Loading…'}
         </Typography>
+        {!!data?.late.length && (
+          <Button size="small" variant="outlined" color="warning" startIcon={<GavelIcon />} sx={{ mt: 1, bgcolor: '#fff' }} onClick={() => setConfirmAll(true)}>
+            Print demand notices for all {data.late.length}
+          </Button>
+        )}
       </Box>
+      <Dialog open={confirmAll} onClose={() => setConfirmAll(false)} maxWidth="xs" fullWidth>
+        <DialogTitle>Issue {data?.late.length} demand notices?</DialogTitle>
+        <DialogContent>
+          <Typography variant="body2">
+            Each student on the late-payments list gets a numbered demand notice for what they owe ({mk(data?.total ?? 0)} in total), giving them a set number of days
+            to pay. The notices are kept in Reports → Demand notices, and each reminder is put on hold until the due date.
+          </Typography>
+        </DialogContent>
+        <DialogActions sx={{ px: 3, pb: 2 }}>
+          <Button onClick={() => setConfirmAll(false)}>Cancel</Button>
+          <Button
+            variant="contained"
+            onClick={() => {
+              setConfirmAll(false);
+              issue(data!.late.map((p) => p.studentId));
+            }}
+          >
+            Issue and print
+          </Button>
+        </DialogActions>
+      </Dialog>
       <List dense sx={{ flex: 1, overflowY: 'auto' }}>
         {data?.late.map((p) => (
           <ListItem
             key={p.studentId}
             divider
             secondaryAction={
-              <Tooltip title="Contacted - remind me again later">
-                <IconButton edge="end" color="primary" onClick={() => setSnoozing(p)}>
-                  <ScheduleIcon />
-                </IconButton>
-              </Tooltip>
+              <Stack direction="row">
+                <Tooltip title="Print a demand notice">
+                  <IconButton color="warning" aria-label={`Demand notice for ${p.studentName}`} onClick={() => issue([p.studentId])}>
+                    <GavelIcon />
+                  </IconButton>
+                </Tooltip>
+                <Tooltip title="Contacted - remind me again later">
+                  <IconButton edge="end" color="primary" onClick={() => setSnoozing(p)}>
+                    <ScheduleIcon />
+                  </IconButton>
+                </Tooltip>
+              </Stack>
             }
           >
             <ListItemButton
-              sx={{ pr: 6, mx: -2 }}
+              sx={{ pr: 11, mx: -2 }}
               onClick={() => {
                 closeNotifications();
                 nav(`/students/${p.studentId}`);

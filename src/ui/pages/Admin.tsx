@@ -1,4 +1,5 @@
 import AddIcon from '@mui/icons-material/Add';
+import DeleteOutlineIcon from '@mui/icons-material/Delete';
 import BackupIcon from '@mui/icons-material/Backup';
 import DnsIcon from '@mui/icons-material/Dns';
 import FolderOpenIcon from '@mui/icons-material/FolderOpen';
@@ -16,6 +17,7 @@ import {
   DialogContent,
   DialogTitle,
   FormControlLabel,
+  IconButton,
   MenuItem,
   Radio,
   RadioGroup,
@@ -29,6 +31,7 @@ import {
   TableHead,
   TableRow,
   TextField,
+  Tooltip,
   Typography,
 } from '@mui/material';
 import { useState } from 'react';
@@ -37,9 +40,9 @@ import type { CourseDTO, UserDTO } from '../../shared/api.ts';
 import { LICENCE_CLASSES } from '../../shared/courses.ts';
 import { DEFAULT_RECEIPT_PAPER, RECEIPT_PAPERS } from '../../shared/paper.ts';
 import { LEGAL_DEFAULTS, LEGAL_SETTING_KEY, type LegalDoc } from '../../shared/legal.ts';
-import { api, bridge, getToken, isPrimary, queryClient, withBusy } from '../api.ts';
+import { api, bridge, currentUser, getToken, isPrimary, queryClient, withBusy } from '../api.ts';
 import { DataTable } from '../components/DataTable.tsx';
-import { DateField, InitialsAvatar, MoneyField, PageBanner, SectionCard, StatusPill } from '../components/ui.tsx';
+import { ConfirmDialog, DateField, InitialsAvatar, MoneyField, PageBanner, SectionCard, StatusPill } from '../components/ui.tsx';
 import { fmtDateTime, isAdmin, mk, notifyError, notifyOk, today, useApi, useApiMutation } from '../util.tsx';
 import { useUnsavedChanges } from '../session.tsx';
 
@@ -50,6 +53,11 @@ function PricesSection() {
   const { data } = useApi<CourseDTO[]>(['courses', 'all'], '/api/courses?all=1');
   const [pricing, setPricing] = useState<CourseDTO | null>(null);
   const [creating, setCreating] = useState(false);
+  const [removing, setRemoving] = useState<CourseDTO | null>(null);
+  const del = useApiMutation<{ id: number }>('DELETE', (b) => `/api/courses/${b.id}`, [['courses']], () => {
+    notifyOk(`${removing?.name} deleted`);
+    setRemoving(null);
+  });
   const toggle = useApiMutation<{ id: number; active: boolean }>('PATCH', (b) => `/api/courses/${b.id}`, [['courses']]);
   // Prices brought over from the old ledger import are flagged until someone sets a confirmed price.
   const { data: history } = useApi<Record<number, string | null>>(['courses', 'labels', (data ?? []).length], data ? '__labels' : null, {
@@ -110,6 +118,13 @@ function PricesSection() {
                       {c.active ? 'Stop offering' : 'Offer again'}
                     </Button>
                   )}
+                  {admin && (
+                    <Tooltip title="Delete course">
+                      <IconButton size="small" color="error" aria-label={`Delete ${c.name}`} onClick={() => setRemoving(c)}>
+                        <DeleteOutlineIcon fontSize="small" />
+                      </IconButton>
+                    </Tooltip>
+                  )}
                 </Stack>
               ),
             },
@@ -117,6 +132,16 @@ function PricesSection() {
         />
       </SectionCard>
       {pricing && <PriceDialog course={pricing} onClose={() => setPricing(null)} />}
+      <ConfirmDialog
+        open={!!removing}
+        title={`Delete ${removing?.name ?? 'course'}?`}
+        busy={del.isPending}
+        onConfirm={() => del.mutate({ id: removing!.id })}
+        onClose={() => setRemoving(null)}
+      >
+        The course and its price history are removed. This is only possible if no student has ever been enrolled on it; otherwise use
+        "Stop offering", which hides it from new enrolments but keeps the students' records.
+      </ConfirmDialog>
       <NewCourseDialog open={creating} onClose={() => setCreating(false)} />
     </>
   );
@@ -129,6 +154,11 @@ function PriceDialog({ course, onClose }: { course: CourseDTO; onClose: () => vo
   const add = useApiMutation<object>('POST', `/api/courses/${course.id}/prices`, [['courses']], () => {
     setAmount('');
     notifyOk('Price saved');
+  });
+  const [removing, setRemoving] = useState<any | null>(null);
+  const del = useApiMutation<{ id: number }>('DELETE', (b) => `/api/prices/${b.id}`, [['courses']], () => {
+    notifyOk('Price deleted');
+    setRemoving(null);
   });
   return (
     <Dialog open onClose={onClose} fullWidth maxWidth="md">
@@ -151,8 +181,34 @@ function PriceDialog({ course, onClose }: { course: CourseDTO; onClose: () => vo
             { key: 'effectiveFrom', label: 'From', filter: 'date', nowrap: true },
             { key: 'amount', label: 'Price', filter: 'number', align: 'right', render: (p) => mk(p.amount) },
             { key: 'label', label: 'Note', filter: 'text', render: (p) => p.label ?? '' },
+            ...(isAdmin()
+              ? [
+                  {
+                    key: 'del',
+                    label: '',
+                    align: 'right' as const,
+                    render: (p: any) => (
+                      <Tooltip title="Delete this price (for example a typing mistake)">
+                        <IconButton size="small" color="error" aria-label="Delete price" onClick={() => setRemoving(p)}>
+                          <DeleteOutlineIcon fontSize="small" />
+                        </IconButton>
+                      </Tooltip>
+                    ),
+                  },
+                ]
+              : []),
           ]}
         />
+        <ConfirmDialog
+          open={!!removing}
+          title="Delete this price?"
+          busy={del.isPending}
+          onConfirm={() => del.mutate({ id: removing!.id })}
+          onClose={() => setRemoving(null)}
+        >
+          {removing && `${mk(removing.amount)} from ${removing.effectiveFrom} is removed from the price history. `}
+          Students already enrolled keep the fee they agreed to. A course must keep at least one price.
+        </ConfirmDialog>
       </DialogContent>
       <DialogActions sx={{ px: 3, pb: 2 }}>
         <Button onClick={onClose}>Close</Button>
@@ -200,6 +256,12 @@ function NewCourseDialog({ open, onClose }: { open: boolean; onClose: () => void
 function UsersSection() {
   const { data } = useApi<UserDTO[]>(['users'], '/api/users');
   const [editing, setEditing] = useState<UserDTO | 'new' | null>(null);
+  const [removing, setRemoving] = useState<UserDTO | null>(null);
+  const del = useApiMutation<{ id: number }, { deleted: boolean }>('DELETE', (b) => `/api/users/${b.id}`, [['users']], (r) => {
+    notifyOk(r.deleted ? `${removing?.fullName} was deleted` : `${removing?.fullName} was removed. They can no longer log in; their name stays on the receipts and records they made.`);
+    setRemoving(null);
+  });
+  const me = currentUser()?.id;
   return (
     <>
       <SectionCard
@@ -248,15 +310,35 @@ function UsersSection() {
               label: '',
               align: 'right',
               render: (u) => (
-                <Button size="small" onClick={() => setEditing(u)}>
-                  Edit
-                </Button>
+                <Stack direction="row" spacing={0.5} sx={{ justifyContent: 'flex-end', alignItems: 'center' }}>
+                  <Button size="small" onClick={() => setEditing(u)}>
+                    Edit
+                  </Button>
+                  <Tooltip title={u.id === me ? "You can't remove your own account" : 'Remove user'}>
+                    <span>
+                      <IconButton size="small" color="error" aria-label={`Remove ${u.fullName}`} disabled={u.id === me} onClick={() => setRemoving(u)}>
+                        <DeleteOutlineIcon fontSize="small" />
+                      </IconButton>
+                    </span>
+                  </Tooltip>
+                </Stack>
               ),
             },
           ]}
         />
       </SectionCard>
       {editing && <UserDialog user={editing === 'new' ? null : editing} onClose={() => setEditing(null)} />}
+      <ConfirmDialog
+        open={!!removing}
+        title={`Remove ${removing?.fullName ?? 'user'}?`}
+        confirmLabel="Remove user"
+        busy={del.isPending}
+        onConfirm={() => del.mutate({ id: removing!.id })}
+        onClose={() => setRemoving(null)}
+      >
+        They will no longer be able to log in, and the account disappears from this list. If they have recorded anything (students,
+        payments, receipts), their name stays on those records and in the activity log. Their username can be given to someone new.
+      </ConfirmDialog>
     </>
   );
 }
@@ -409,6 +491,14 @@ function SchoolSettings() {
           onChange={(e) => setF({ ...v, late_after_days: e.target.value.replace(/\D/g, '').slice(0, 3) })}
         />
         <TextField
+          label="Demand notice: days given to pay"
+          helperText="A demand notice asks the student to pay within this many days (1 to 90). The late-payment reminder is put on hold until then."
+          sx={{ maxWidth: 420 }}
+          placeholder="7"
+          value={v.demand_days ?? ''}
+          onChange={(e) => setF({ ...v, demand_days: e.target.value.replace(/\D/g, '').slice(0, 2) })}
+        />
+        <TextField
           label="Log out automatically after (minutes without activity)"
           helperText="Protects student and money records on shared office computers. 0 = never. Applies to every computer."
           sx={{ maxWidth: 420 }}
@@ -435,6 +525,7 @@ function PrintoutSettings() {
     { doc: 'receipt', title: 'Receipts', help: 'Printed under every receipt' },
     { doc: 'statement', title: 'Student statements', help: 'Printed under every statement of account' },
     { doc: 'report', title: 'Weekly report', help: 'Printed under the weekly management report' },
+    { doc: 'demand', title: 'Demand notices', help: 'Printed under every demand notice for late payment' },
   ];
   return (
     <>

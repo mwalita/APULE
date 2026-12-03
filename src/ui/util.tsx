@@ -74,7 +74,7 @@ export function useApi<T = any>(key: unknown[], path: string | null, opts: Parti
 
 /** POST/PATCH helper that shows errors and refreshes the given queries. */
 export function useApiMutation<TBody, TResult = any>(
-  method: 'POST' | 'PATCH' | 'PUT',
+  method: 'POST' | 'PATCH' | 'PUT' | 'DELETE',
   path: string | ((body: TBody) => string),
   invalidate: unknown[][] = [],
   onSuccess?: (r: TResult) => void,

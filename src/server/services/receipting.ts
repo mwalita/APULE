@@ -4,6 +4,7 @@ import type { AuthUser } from '../auth.ts';
 import { getSetting, tx, type DB } from '../db/db.ts';
 import { HttpError, voidTransaction } from './ledger.ts';
 import { paged } from './table.ts';
+import { enrolmentEvents } from './history.ts';
 
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 
@@ -99,6 +100,8 @@ export interface StatementLine {
   debit: number;
   credit: number;
   balance: number;
+  /** what kind of line it is, so documents can style reversals, cancellations and adjustments */
+  type: 'FEE' | 'ADJUSTMENT' | 'PAYMENT' | 'DISCOUNT' | 'REFUND' | 'REVERSAL' | 'CANCELLATION' | 'REINSTATEMENT';
 }
 
 export interface StatementAccount {
@@ -109,9 +112,24 @@ export interface StatementAccount {
   completedAt: string | null;
   legacy: boolean;
   lines: StatementLine[];
-  rtd: { date: string | null; ref: string | null; amount: number }[];
-  totals: { charged: number; paid: number; discounts: number; refunds: number; balance: number; rtd: number };
-  voidedEntries: number;
+  rtd: { date: string | null; ref: string | null; amount: number; reversed: boolean }[];
+  totals: {
+    /** sum of the Charged column */
+    debits: number;
+    /** sum of the Paid / credited column */
+    credits: number;
+    /** net figures (after reversals) */
+    fees: number;
+    paid: number;
+    discounts: number;
+    refunds: number;
+    writtenOff: number;
+    balance: number;
+    rtd: number;
+  };
+  reversals: number;
+  adjustments: number;
+  cancellation: { date: string; reason: string | null; by: string | null } | null;
 }
 
 export interface Statement {
@@ -123,10 +141,14 @@ export interface Statement {
   balance: number;
 }
 
+const KIND_WORD: Record<string, string> = { PAYMENT: 'payment', DISCOUNT: 'discount', REFUND: 'refund', RTD_FEE: 'RTD fee' };
+
 /**
- * Statement of account for a student: each course is charged its fee (and any later fee change),
- * then credited with payments and discounts, with a running balance up to today or until the course was completed.
- * RTD fees are listed separately because they are paid on to the Road Traffic Directorate.
+ * Statement of account for a student. Each course is charged its fee, then every later change is shown as its own line:
+ * fee adjustments, payments, discounts and refunds, reversals of any of those (on the day they were reversed, so the
+ * original and the reversal cancel out), and a cancellation, which writes off whatever was still owed (reinstating the
+ * course charges it again). Running balance up to today. RTD fees are listed separately because they are passed on
+ * to the Road Traffic Directorate.
  */
 export function studentStatement(db: DB, studentId: number, generatedBy: string, enrolmentId?: number): Statement {
   const s = db.prepare('SELECT id, full_name, phone, trn FROM students WHERE id = ?').get(studentId) as any;
@@ -140,57 +162,97 @@ export function studentStatement(db: DB, studentId: number, generatedBy: string,
   if (enrolmentId && !enrols.length) throw new HttpError(404, 'Course not found for this student');
 
   const accounts: StatementAccount[] = enrols.map((e) => {
-    // Fee changes after enrolment, from the activity log, so the statement shows the original fee and each adjustment.
-    const changes = (
-      db
-        .prepare(`SELECT at, before_json, after_json FROM audit_log WHERE entity = 'enrolment' AND action = 'update' AND entity_id = ? ORDER BY id`)
-        .all(e.id) as any[]
-    )
-      .map((a) => ({ at: a.at as string, before: JSON.parse(a.before_json ?? '{}'), after: JSON.parse(a.after_json ?? '{}') }))
-      .filter((a) => a.after.agreedFee !== undefined && a.after.agreedFee !== a.before.agreed_fee)
-      .map((a) => ({ date: a.at.slice(0, 10), from: a.before.agreed_fee as number, to: a.after.agreedFee as number, reason: (a.after.feeReason ?? '') as string }));
-    const originalFee = changes.length ? changes[0]!.from : e.agreed_fee;
+    const events = enrolmentEvents(db, e.id);
+    const feeChanges = events.filter((x) => x.type === 'ADJUSTMENT');
+    const originalFee = feeChanges.length ? feeChanges[0]!.feeFrom! : e.agreed_fee;
 
-    type Entry = { date: string | null; order: number; description: string; ref: string | null; debit: number; credit: number };
-    const entries: Entry[] = [
-      { date: e.enrol_date, order: 0, description: `Course fee - ${e.course_name}`, ref: null, debit: originalFee, credit: 0 },
-      ...changes.map((c, i) => ({
+    // sort key: date, then when it was recorded; undated old-ledger entries come straight after the fee
+    type Entry = { date: string | null; ts: string; type: StatementLine['type']; description: string; ref: string | null; debit: number; credit: number };
+    const entries: Entry[] = [];
+    for (const c of feeChanges) {
+      const up = c.feeTo! > c.feeFrom!;
+      entries.push({
         date: c.date,
-        order: 1 + i,
-        description: `Fee ${c.to > c.from ? 'increased' : 'reduced'}${c.reason ? ` (${c.reason})` : ''}`,
+        ts: c.at,
+        type: 'ADJUSTMENT',
+        description: `Adjustment: ${c.title.toLowerCase()}${c.reason ? ` - ${c.reason}` : ''}`,
         ref: null,
-        debit: Math.max(0, c.to - c.from),
-        credit: Math.max(0, c.from - c.to),
-      })),
-    ];
+        debit: up ? c.feeTo! - c.feeFrom! : 0,
+        credit: up ? 0 : c.feeFrom! - c.feeTo!,
+      });
+    }
+    for (const x of events.filter((x) => x.type === 'CANCELLED' || x.type === 'REINSTATED')) {
+      // amounts are worked out below from the running balance at that point
+      entries.push({
+        date: x.date,
+        ts: x.at,
+        type: x.type === 'CANCELLED' ? 'CANCELLATION' : 'REINSTATEMENT',
+        description: x.type === 'CANCELLED' ? `Course cancelled${x.reason ? ` - ${x.reason}` : ''}` : `Course reinstated${x.reason ? ` - ${x.reason}` : ''}`,
+        ref: null,
+        debit: 0,
+        credit: 0,
+      });
+    }
     const txns = db.prepare('SELECT * FROM transactions WHERE enrolment_id = ? ORDER BY id').all(e.id) as any[];
     const rtd: StatementAccount['rtd'] = [];
-    let voidedEntries = 0;
+    let reversals = 0;
     for (const t of txns) {
-      if (t.voided) {
-        voidedEntries++;
+      const ref = t.receipt_no ? `Rcpt ${t.receipt_no}` : null;
+      if (t.kind === 'RTD_FEE') {
+        rtd.push({ date: t.txn_date, ref, amount: t.amount, reversed: !!t.voided });
+        if (t.voided) reversals++;
         continue;
       }
-      const ref = t.receipt_no ? `Rcpt ${t.receipt_no}` : null;
       const legacyNote = t.legacy ? ' (old ledger)' : '';
-      const base = { date: t.txn_date, order: 1000 + t.id, ref };
-      if (t.kind === 'PAYMENT') entries.push({ ...base, description: `Payment${t.method ? ` - ${t.method.toLowerCase()}` : ''}${legacyNote}`, debit: 0, credit: t.amount });
-      else if (t.kind === 'DISCOUNT') entries.push({ ...base, description: `Discount${t.note ? ` (${t.note})` : ''}${legacyNote}`, debit: 0, credit: t.amount });
-      else if (t.kind === 'REFUND') entries.push({ ...base, description: `Refund paid to student${legacyNote}`, debit: t.amount, credit: 0 });
-      else rtd.push({ date: t.txn_date, ref, amount: t.amount });
+      const base = { date: t.txn_date, ts: t.created_at, ref };
+      const isCredit = t.kind !== 'REFUND';
+      if (t.kind === 'PAYMENT') entries.push({ ...base, type: 'PAYMENT', description: `Payment${t.method ? ` - ${t.method.toLowerCase()}` : ''}${legacyNote}`, debit: 0, credit: t.amount });
+      else if (t.kind === 'DISCOUNT') entries.push({ ...base, type: 'DISCOUNT', description: `Discount${t.note ? ` (${t.note})` : ''}${legacyNote}`, debit: 0, credit: t.amount });
+      else entries.push({ ...base, type: 'REFUND', description: `Refund paid to student${legacyNote}`, debit: t.amount, credit: 0 });
+      if (t.voided) {
+        reversals++;
+        const at: string = t.voided_at ?? t.created_at;
+        const on = at.slice(0, 10);
+        entries.push({
+          date: !t.txn_date || on >= t.txn_date ? on : t.txn_date,
+          ts: at,
+          type: 'REVERSAL',
+          description: `Reversal of ${KIND_WORD[t.kind]}${t.receipt_no ? ` (receipt ${t.receipt_no})` : ''}${t.void_reason ? ` - ${t.void_reason}` : ''}`,
+          ref,
+          debit: isCredit ? t.amount : 0,
+          credit: isCredit ? 0 : t.amount,
+        });
+      }
     }
-    // Dated entries in date order; entries without a date (old ledger) keep their recorded order after the fee.
     entries.sort((a, b) => {
-      if (a.order === 0 || b.order === 0) return a.order - b.order;
-      if (a.date && b.date && a.date !== b.date) return a.date < b.date ? -1 : 1;
-      return a.order - b.order;
+      const da = a.date ?? '', dbb = b.date ?? '';
+      if (da !== dbb) return da < dbb ? -1 : 1;
+      return a.ts < b.ts ? -1 : a.ts > b.ts ? 1 : 0;
     });
+    entries.unshift({ date: e.enrol_date, ts: '', type: 'FEE', description: `Course fee - ${e.course_name}`, ref: null, debit: originalFee, credit: 0 });
+
     let bal = 0;
-    const lines = entries.map((x) => {
+    let lastWriteOff = 0;
+    let cancellation: StatementAccount['cancellation'] = null;
+    const lines: StatementLine[] = entries.map((x) => {
+      if (x.type === 'CANCELLATION') {
+        lastWriteOff = Math.max(0, bal);
+        x.credit = lastWriteOff;
+        if (lastWriteOff) x.description = x.description.replace('Course cancelled', 'Course cancelled - balance written off');
+      } else if (x.type === 'REINSTATEMENT') {
+        x.debit = lastWriteOff;
+        if (lastWriteOff) x.description = x.description.replace('Course reinstated', 'Course reinstated - written-off balance charged again');
+        lastWriteOff = 0;
+      }
       bal += x.debit - x.credit;
-      return { date: x.date, description: x.description, ref: x.ref, debit: x.debit, credit: x.credit, balance: bal };
+      return { date: x.date, description: x.description, ref: x.ref, debit: x.debit, credit: x.credit, balance: bal, type: x.type };
     });
-    const sum = (k: 'debit' | 'credit', pred: (d: string) => boolean) => entries.filter((x) => pred(x.description)).reduce((a, x) => a + x[k], 0);
+    if (e.status === 'CANCELLED') {
+      const c = [...events].reverse().find((x) => x.type === 'CANCELLED');
+      cancellation = c ? { date: c.date, reason: c.reason, by: c.by } : { date: '', reason: null, by: null };
+    }
+    const net = (types: StatementLine['type'][], side: 'debit' | 'credit') => lines.filter((l) => types.includes(l.type)).reduce((a, l) => a + l[side], 0);
+    const reversedOf = (kind: string) => txns.filter((t) => t.voided && t.kind === kind).reduce((a, t) => a + t.amount, 0);
     return {
       enrolmentId: e.id,
       courseName: e.course_name,
@@ -201,14 +263,19 @@ export function studentStatement(db: DB, studentId: number, generatedBy: string,
       lines,
       rtd,
       totals: {
-        charged: entries.reduce((a, x) => a + (x.description.startsWith('Course fee') || x.description.startsWith('Fee ') ? x.debit - x.credit : 0), 0),
-        paid: sum('credit', (d) => d.startsWith('Payment')),
-        discounts: sum('credit', (d) => d.startsWith('Discount')),
-        refunds: sum('debit', (d) => d.startsWith('Refund')),
+        debits: lines.reduce((a, l) => a + l.debit, 0),
+        credits: lines.reduce((a, l) => a + l.credit, 0),
+        fees: net(['FEE', 'ADJUSTMENT'], 'debit') - net(['ADJUSTMENT'], 'credit'),
+        paid: net(['PAYMENT'], 'credit') - reversedOf('PAYMENT'),
+        discounts: net(['DISCOUNT'], 'credit') - reversedOf('DISCOUNT'),
+        refunds: net(['REFUND'], 'debit') - reversedOf('REFUND'),
+        writtenOff: net(['CANCELLATION'], 'credit') - net(['REINSTATEMENT'], 'debit'),
         balance: bal,
-        rtd: rtd.reduce((a, r) => a + r.amount, 0),
+        rtd: rtd.filter((r) => !r.reversed).reduce((a, r) => a + r.amount, 0),
       },
-      voidedEntries,
+      reversals,
+      adjustments: feeChanges.length,
+      cancellation,
     };
   });
 
