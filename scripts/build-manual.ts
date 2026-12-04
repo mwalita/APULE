@@ -69,8 +69,12 @@ await shot('menu-file.png');
 await p.keyboard.press('Escape');
 
 await go('/students', 'Only students who owe money');
-await p.getByPlaceholder('Filter').first().fill('ba');
+// filter arrow beside the Name heading
+await p.getByRole('button', { name: /^Filter Name/ }).click();
+await p.keyboard.type('ba');
+await p.waitForTimeout(800);
 await shot('students.png');
+await p.keyboard.press('Enter');
 await p.getByRole('button', { name: 'Clear filters' }).click();
 
 await p.getByRole('button', { name: 'New student' }).first().click();
