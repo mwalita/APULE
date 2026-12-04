@@ -34,7 +34,7 @@ import {
   Tooltip,
   Typography,
 } from '@mui/material';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import type { CourseDTO, UserDTO } from '../../shared/api.ts';
 import { LICENCE_CLASSES } from '../../shared/courses.ts';
@@ -42,6 +42,7 @@ import { DEFAULT_RECEIPT_PAPER, RECEIPT_PAPERS } from '../../shared/paper.ts';
 import { LEGAL_DEFAULTS, LEGAL_SETTING_KEY, type LegalDoc } from '../../shared/legal.ts';
 import { api, bridge, currentUser, getToken, isPrimary, queryClient, withBusy } from '../api.ts';
 import { DataTable } from '../components/DataTable.tsx';
+import { ApuleLogo, logoFileToDataUrl, useBranding } from '../components/Logo.tsx';
 import { ConfirmDialog, DateField, InitialsAvatar, MoneyField, PageBanner, SectionCard, StatusPill } from '../components/ui.tsx';
 import { fmtDateTime, isAdmin, mk, notifyError, notifyOk, today, useApi, useApiMutation } from '../util.tsx';
 import { useUnsavedChanges } from '../session.tsx';
@@ -444,7 +445,12 @@ export function SettingsPage() {
           ))}
         </Tabs>
       </Box>
-      {tab === 'general' && <SchoolSettings />}
+      {tab === 'general' && (
+        <>
+          <SchoolSettings />
+          <LogoSettings />
+        </>
+      )}
       {tab === 'printouts' && <PrintoutSettings />}
       {tab === 'audit' && <AuditSection />}
       {tab === 'prices' && <PricesSection />}
@@ -460,6 +466,82 @@ export function SettingsPage() {
         ))}
       {tab === 'network' && isPrimary && bridge && <ServerInfo />}
     </>
+  );
+}
+
+/** Settings → General: the school's own logo, used in the app, on receipts, statements, reports and demand notices. */
+function LogoSettings() {
+  const brand = useBranding();
+  const [busy, setBusy] = useState(false);
+  const [confirmReset, setConfirmReset] = useState(false);
+  const input = useRef<HTMLInputElement>(null);
+  const upload = async (logo: string | null) => {
+    setBusy(true);
+    try {
+      await api('/api/branding/logo', { method: 'PUT', body: { logo } });
+      await queryClient.invalidateQueries({ queryKey: ['settings'] });
+      notifyOk(logo ? 'Logo uploaded. It now shows on every computer and printout.' : 'Back to the APULE logo');
+    } catch (e) {
+      notifyError(e);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <SectionCard title="School logo" subtitle="Shown in the app and printed on receipts, statements, reports and demand notices">
+      <Stack direction="row" spacing={3} sx={{ alignItems: 'center' }}>
+        <Box sx={{ p: 1.5, border: '1px dashed', borderColor: 'divider', borderRadius: 2, bgcolor: '#F8F9FC' }}>
+          <ApuleLogo size={112} variant="blue" />
+        </Box>
+        <Box>
+          <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5, maxWidth: 520 }}>
+            {brand?.logo
+              ? 'Your uploaded logo is in use.'
+              : 'The built-in APULE logo is in use.'}{' '}
+            Upload a PNG, JPG, WEBP or SVG picture. A square picture with a transparent or white background works best; large pictures are shrunk to 512 pixels.
+          </Typography>
+          <Stack direction="row" spacing={1}>
+            <Button variant="contained" startIcon={<UploadFileIcon />} disabled={busy} onClick={() => input.current?.click()}>
+              {brand?.logo ? 'Change logo' : 'Upload logo'}
+            </Button>
+            {brand?.logo && (
+              <Button color="error" disabled={busy} onClick={() => setConfirmReset(true)}>
+                Use the APULE logo
+              </Button>
+            )}
+          </Stack>
+          <input
+            ref={input}
+            type="file"
+            hidden
+            accept="image/png,image/jpeg,image/webp,image/svg+xml"
+            onChange={async (e) => {
+              const file = e.target.files?.[0];
+              e.target.value = '';
+              if (!file) return;
+              if (file.size > 5_000_000) return notifyError(new Error('That picture is larger than 5 MB. Choose a smaller one.'));
+              try {
+                await upload(await logoFileToDataUrl(file));
+              } catch (err) {
+                notifyError(err);
+              }
+            }}
+          />
+        </Box>
+      </Stack>
+      <ConfirmDialog
+        open={confirmReset}
+        title="Remove the uploaded logo?"
+        confirmLabel="Remove logo"
+        onClose={() => setConfirmReset(false)}
+        onConfirm={() => {
+          setConfirmReset(false);
+          void upload(null);
+        }}
+      >
+        APULE will go back to its built-in steering-wheel logo on every computer and printout.
+      </ConfirmDialog>
+    </SectionCard>
   );
 }
 

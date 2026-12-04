@@ -1,15 +1,23 @@
 /**
- * Table with a filter row under the headings and 20 / 50 / 100 rows per page (20 by default, remembered per table).
+ * Table with a filter arrow beside each heading (like Excel's AutoFilter) and 20 / 50 / 100 rows per page (20 by default, remembered per table).
  *  - server mode (`source`): only the visible page is fetched; filters are sent as f_<column>=value (see server/services/table.ts)
  *  - client mode (`rows`): small lists are filtered and paged in memory
  */
+import ArrowDropDownIcon from '@mui/icons-material/ArrowDropDown';
+import CheckIcon from '@mui/icons-material/Check';
+import FilterAltIcon from '@mui/icons-material/FilterAlt';
 import FilterAltOffOutlinedIcon from '@mui/icons-material/FilterAltOffOutlined';
 import {
   Box,
   Button,
+  ButtonBase,
   InputAdornment,
   LinearProgress,
+  ListItemIcon,
   MenuItem,
+  MenuList,
+  Popover,
+  Stack,
   Table,
   TableBody,
   TableCell,
@@ -131,8 +139,6 @@ export function DataTable<T>({ id, columns, rowKey, onRowClick, rowSx, source, r
     if (data && onData) onData(data);
   }, [data]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const anyFilter = columns.some((c) => c.filter);
-
   return (
     <Box>
       <Box sx={{ height: 3 }}>{source && server.isFetching && <LinearProgress sx={{ height: 3 }} />}</Box>
@@ -142,21 +148,20 @@ export function DataTable<T>({ id, columns, rowKey, onRowClick, rowSx, source, r
             <TableRow>
               {columns.map((c) => (
                 <TableCell key={c.key} align={c.align} sx={{ width: c.width, whiteSpace: 'nowrap' }}>
-                  {c.label}
+                  {c.filter ? (
+                    <HeaderFilter
+                      label={c.label}
+                      kind={c.filter}
+                      align={c.align}
+                      value={filters[c.key] ?? ''}
+                      onChange={(v) => setFilters((f) => ({ ...f, [c.key]: v }))}
+                    />
+                  ) : (
+                    c.label
+                  )}
                 </TableCell>
               ))}
             </TableRow>
-            {anyFilter && (
-              <TableRow className="filter-row">
-                {columns.map((c) => (
-                  <TableCell key={c.key} sx={{ py: 0.75, bgcolor: '#fff', top: maxHeight ? 37 : undefined }}>
-                    {c.filter ? (
-                      <FilterInput kind={c.filter} value={filters[c.key] ?? ''} onChange={(v) => setFilters((f) => ({ ...f, [c.key]: v }))} align={c.align} />
-                    ) : null}
-                  </TableCell>
-                ))}
-              </TableRow>
-            )}
           </TableHead>
           <TableBody>
             {visible.map((r) => (
@@ -208,27 +213,93 @@ export function DataTable<T>({ id, columns, rowKey, onRowClick, rowSx, source, r
   );
 }
 
-function FilterInput({ kind, value, onChange, align }: { kind: Exclude<ColumnFilter, false>; value: string; onChange: (v: string) => void; align?: string }) {
-  const sx = { '& .MuiOutlinedInput-root': { height: 30, fontSize: 13, bgcolor: value ? '#EEF2FF' : '#fff' }, '& input': { textAlign: align === 'right' ? 'right' : 'left' }, minWidth: 80 };
-  if (typeof kind === 'object')
-    return (
-      <TextField select value={value} onChange={(e) => onChange(e.target.value)} sx={sx} slotProps={{ select: { displayEmpty: true } }}>
-        <MenuItem value="">
-          <em style={{ color: INK.muted, fontStyle: 'normal' }}>All</em>
-        </MenuItem>
-        {kind.options.map((o) => (
-          <MenuItem key={o.value} value={o.value}>
-            {o.label}
-          </MenuItem>
-        ))}
-      </TextField>
-    );
+/** Column heading with a small arrow that opens the column's filter. A funnel replaces the arrow while a filter is set. */
+function HeaderFilter({ label, kind, value, onChange, align }: { label: ReactNode; kind: Exclude<ColumnFilter, false>; value: string; onChange: (v: string) => void; align?: string }) {
+  const [anchor, setAnchor] = useState<HTMLElement | null>(null);
+  const active = !!value;
+  const close = () => setAnchor(null);
+  const shown = typeof kind === 'object' ? kind.options.find((o) => o.value === value)?.label ?? value : value;
+  return (
+    <>
+      <ButtonBase
+        onClick={(e) => setAnchor(e.currentTarget)}
+        title={active ? `Filtered: ${shown}. Click to change.` : 'Filter this column'}
+        aria-label={`Filter ${typeof label === 'string' ? label : 'column'}`}
+        sx={{
+          font: 'inherit',
+          color: 'inherit',
+          gap: 0.25,
+          borderRadius: 1,
+          px: 0.5,
+          mx: -0.5,
+          py: 0.25,
+          flexDirection: align === 'right' ? 'row-reverse' : 'row',
+          '&:hover': { bgcolor: 'rgba(45,79,224,0.08)' },
+          '& .arrow': { fontSize: 18, color: active ? 'primary.main' : INK.muted, opacity: active ? 1 : 0.75 },
+          '&:hover .arrow': { opacity: 1 },
+        }}
+      >
+        <span>{label}</span>
+        {active ? <FilterAltIcon className="arrow" sx={{ fontSize: '16px !important' }} /> : <ArrowDropDownIcon className="arrow" />}
+      </ButtonBase>
+      <Popover
+        open={!!anchor}
+        anchorEl={anchor}
+        onClose={close}
+        anchorOrigin={{ vertical: 'bottom', horizontal: align === 'right' ? 'right' : 'left' }}
+        transformOrigin={{ vertical: 'top', horizontal: align === 'right' ? 'right' : 'left' }}
+        slotProps={{ paper: { sx: { mt: 0.5, minWidth: 220 } } }}
+      >
+        {typeof kind === 'object' ? (
+          <MenuList dense autoFocusItem>
+            {[{ value: '', label: 'All' }, ...kind.options].map((o) => (
+              <MenuItem
+                key={o.value}
+                selected={o.value === value}
+                onClick={() => {
+                  onChange(o.value);
+                  close();
+                }}
+              >
+                <ListItemIcon>{o.value === value ? <CheckIcon fontSize="small" /> : null}</ListItemIcon>
+                {o.label}
+              </MenuItem>
+            ))}
+          </MenuList>
+        ) : (
+          <Stack spacing={1} sx={{ p: 1.5 }}>
+            <FilterInput kind={kind} value={value} onChange={onChange} align={align} onDone={close} />
+            <Stack direction="row" sx={{ justifyContent: 'space-between' }}>
+              <Button size="small" disabled={!value} onClick={() => onChange('')}>
+                Clear
+              </Button>
+              <Button size="small" variant="contained" onClick={close}>
+                Done
+              </Button>
+            </Stack>
+          </Stack>
+        )}
+      </Popover>
+    </>
+  );
+}
+
+function FilterInput({ kind, value, onChange, align, onDone }: { kind: 'text' | 'number' | 'date'; value: string; onChange: (v: string) => void; align?: string; onDone: () => void }) {
   return (
     <TextField
+      autoFocus
+      size="small"
       value={value}
       onChange={(e) => onChange(e.target.value)}
-      placeholder={kind === 'date' ? 'yyyy-mm-dd' : kind === 'number' ? 'Amount' : 'Filter'}
-      sx={sx}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          e.stopPropagation();
+          onDone();
+        }
+      }}
+      placeholder={kind === 'date' ? 'yyyy-mm-dd, yyyy-mm or yyyy' : kind === 'number' ? 'Amount or number' : 'Contains…'}
+      sx={{ '& input': { textAlign: align === 'right' ? 'right' : 'left' }, minWidth: 200 }}
       slotProps={{
         input: value
           ? { endAdornment: <InputAdornment position="end"><Box component="span" onClick={() => onChange('')} sx={{ cursor: 'pointer', color: INK.muted, fontSize: 16, lineHeight: 1 }}>×</Box></InputAdornment> }

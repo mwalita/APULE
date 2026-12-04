@@ -19,7 +19,7 @@ Desktop app that replaces `1.RECEIPT BOOK-BALANCES CHECK.xlsx`. One computer run
 | Icon and logo tile | navy | APULE blue |
 | Sidebar badge | SERVER | WORKSTATION |
 | Thin strip along the top of the window | navy | blue |
-| Card above your name | "This computer is the server", plus how many computers are connected | "Connected to apule-server.local", plus *Change server* |
+| Status bar (bottom left) | Online dot and a server icon; hover for "This computer is the APULE Server" and how many computers are connected | Online dot and a computer icon; hover for the server name, click to change server |
 
 **Menu bar and shortcuts (Windows conventions).** File, Students, Receipts, Reports, View, Tools (administrators) and Help are along the top of the window.
 - **Menus:** Alt plus the underlined letter opens a menu (Alt+F, Alt+S, Alt+R, Alt+P, Alt+V, Alt+T, Alt+H); F10 goes to the menu bar, and the arrow keys move between menus.
@@ -48,11 +48,15 @@ Desktop app that replaces `1.RECEIPT BOOK-BALANCES CHECK.xlsx`. One computer run
 
 After a period with no activity, APULE logs out by itself (default 30 minutes; Settings → General), with a one-minute warning. **My profile** (File menu, your name in the sidebar, or the exit dialog) lets anyone change their own name and password.
 
+**Dashboard.** Click **Customise** on the dashboard to choose which figures and cards show, put them in order, and pick a bar or pie chart for the breakdown cards (money this month by type, owed by course, enrolments this month, courses by status). The bars/pie switch is also on each chart card. The layout is saved per user on each computer; *Back to the standard layout* resets it. Beside the notifications bell are quick buttons for New student, New receipt, Late payments, Send a message, Reports, Refresh and Help.
+
+**School logo.** Administrators can upload the school's own logo (PNG, JPG, WEBP or SVG) under Settings → General → School logo. It replaces the built-in APULE logo in the app, on the login screen and on receipts, statements, reports and demand notices, on every computer. *Use the APULE logo* goes back to the built-in one.
+
 **Printouts.** Receipts, statements and the weekly report print in an ink-saving dot-matrix style by default: plain black typewriter text, thin rules, no logo, colour or charts. You can switch to the standard colour style under Settings → Printouts. Receipts are laid out for **A4** paper by default; a different default (A5, Letter or an 80 mm receipt roll) can be set in Settings → Printouts, and the Paper box on each receipt changes the size for that printout. Each document type carries its own legal notice at the bottom; administrators can edit the wording in the same place. The default wording is a starting point; have the school's legal adviser check it. While APULE is busy saving, loading a page, exporting, making a PDF or importing, a "Please wait" box shows in the middle of the screen.
 
 **Help and the user manual.** Press F1 (or go to Help > Help for beginners) for step-by-step guides. The complete user manual, with screenshots of every screen, is a PDF in the `manual\` folder. It is installed with both apps and opens from Help > User manual (PDF). After changing APULE, run `npm run manual`: it deletes the old manual and builds a new one for the current version. `npm run dist` also does this before building the installers. The screenshots use made-up demo data (`scripts/demo-data.ts`), never real students. The guides themselves live in `src/shared/help.ts`, so the in-app help and the PDF always say the same thing.
 
-**Tables.** Every table has a filter row under the column names, plus 20 / 50 / 100 rows per page (20 by default). The large tables (students, receipt book, outstanding balances, activity log) load only the page being viewed.
+**Tables.** Every column that can be filtered has a small arrow beside its name (like Excel's AutoFilter); click it to type or pick a filter, and a funnel shows which columns are filtered. Tables also have plus 20 / 50 / 100 rows per page (20 by default). The large tables (students, receipt book, outstanding balances, activity log) load only the page being viewed.
 
 **Corrections: reversals, adjustments and cancellations.** Nothing that touches money is deleted. Administrators reverse a wrong entry (or void a whole receipt), *Adjust* a course balance (add a charge, write off an amount, or correct the fee), or cancel a course with a reason (what is still owed is written off; reinstating charges it again). Statements show each of these as its own line: an entry and its reversal cancel each other out. The student's page lists every change with who made it and why.
 

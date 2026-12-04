@@ -1,15 +1,21 @@
 /**
  * Application frame (after the reference dashboard look, in Material Design 2):
  *  white sidebar (logo + Server/Workstation badge, search, navigation, role card, user)
- *  top row (breadcrumbs, connection, notifications) and the white status bar at the bottom.
+ *  top row (breadcrumbs, quick actions, notifications) and the white status bar at the bottom (connection, server, office figures).
  */
+import AddCardOutlinedIcon from '@mui/icons-material/AddCardOutlined';
 import BarChartOutlinedIcon from '@mui/icons-material/BarChartOutlined';
+import ChatBubbleOutlineOutlinedIcon from '@mui/icons-material/ChatBubbleOutlineOutlined';
 import ChevronRightIcon from '@mui/icons-material/ChevronRight';
 import DashboardOutlinedIcon from '@mui/icons-material/DashboardOutlined';
+import HelpOutlineOutlinedIcon from '@mui/icons-material/HelpOutlineOutlined';
 import HomeOutlinedIcon from '@mui/icons-material/HomeOutlined';
 import LogoutOutlinedIcon from '@mui/icons-material/LogoutOutlined';
 import PeopleAltOutlinedIcon from '@mui/icons-material/PeopleAltOutlined';
+import PersonAddAltOutlinedIcon from '@mui/icons-material/PersonAddAltOutlined';
 import ReceiptLongOutlinedIcon from '@mui/icons-material/ReceiptLongOutlined';
+import RefreshOutlinedIcon from '@mui/icons-material/RefreshOutlined';
+import ScheduleOutlinedIcon from '@mui/icons-material/ScheduleOutlined';
 import SearchOutlinedIcon from '@mui/icons-material/SearchOutlined';
 import SettingsOutlinedIcon from '@mui/icons-material/SettingsOutlined';
 import {
@@ -31,13 +37,13 @@ import {
 } from '@mui/material';
 import { useDeferredValue, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
-import { SERVER_HOSTNAME, type StudentSummaryDTO } from '../shared/api.ts';
-import { bridge, currentUser, getBaseUrl, isPrimary, onConnectionChange, setAuth, type ConnectionState } from './api.ts';
+import type { StudentSummaryDTO } from '../shared/api.ts';
+import { currentUser, queryClient, withBusy } from './api.ts';
 import { ApuleMark } from './components/Logo.tsx';
-import { NotificationBell } from './components/NotificationCenter.tsx';
+import { NotificationBell, openNotifications } from './components/NotificationCenter.tsx';
 import { STATUS_BAR_HEIGHT, StatusBar } from './components/StatusBar.tsx';
 import { DemandNoticeHost } from './components/DemandNotice.tsx';
-import { InitialsAvatar, StatusPill, useCrumbs } from './components/ui.tsx';
+import { InitialsAvatar, useCrumbs } from './components/ui.tsx';
 import { MENU_BAR_HEIGHT, MenuBar } from './components/MenuBar.tsx';
 import { SettingsPage } from './pages/Admin.tsx';
 import { DashboardPage } from './pages/Dashboard.tsx';
@@ -48,8 +54,8 @@ import { StudentsPage } from './pages/Students.tsx';
 import { ROLE } from './role.tsx';
 import { ProfilePage } from './pages/Profile.tsx';
 import { HelpPage } from './pages/Help.tsx';
-import { allowWindowClose, requestExit, SessionGuards } from './session.tsx';
-import { BLUE, INK } from './theme.ts';
+import { requestExit, SessionGuards } from './session.tsx';
+import { INK } from './theme.ts';
 import { mk, useApi } from './util.tsx';
 
 const DRAWER = 272;
@@ -201,8 +207,6 @@ function Sidebar({ admin }: { admin: boolean }) {
         {admin && <NavItem to="/settings" label="Settings" icon={<SettingsOutlinedIcon />} />}
       </List>
 
-      <RoleCard />
-
       <Stack direction="row" spacing={1.25} sx={{ alignItems: 'center', py: 2, mt: 1.5, borderTop: '1px solid rgba(255,255,255,0.16)' }}>
         <Tooltip title="My profile">
           <Box onClick={() => nav('/profile')} sx={{ display: 'flex', alignItems: 'center', gap: 1.25, minWidth: 0, flex: 1, cursor: 'pointer', borderRadius: 2, '&:hover': { bgcolor: 'rgba(255,255,255,0.08)' }, p: 0.5, m: -0.5 }}>
@@ -224,54 +228,6 @@ function Sidebar({ admin }: { admin: boolean }) {
         </Tooltip>
       </Stack>
     </Drawer>
-  );
-}
-
-/** The card above the user: says which kind of computer this is. */
-function RoleCard() {
-  const { data: s } = useApi<any>(['status'], '/api/status', { refetchInterval: 60_000 });
-  const computers: string[] = s ? [...new Set<string>(s.online.map((o: any) => o.computer ?? o.ip))] : [];
-  const server = getBaseUrl().replace(/^https?:\/\//, '').replace(/:\d+$/, '');
-  return (
-    <Box sx={{ mt: 1.5, p: 2, borderRadius: 2.5, bgcolor: 'rgba(255,255,255,0.1)', border: '1px solid rgba(255,255,255,0.14)', '& .MuiTypography-root': { color: 'rgba(255,255,255,0.82)' }, '& b': { color: '#fff' } }}>
-      <Stack direction="row" spacing={1} sx={{ alignItems: 'center', color: '#fff', mb: 0.5, '& .MuiTypography-root': { color: '#fff' } }}>
-        {ROLE.icon}
-        <Typography variant="body2" sx={{ fontWeight: 600 }}>
-          {isPrimary ? 'This computer is the server' : 'Workstation'}
-        </Typography>
-      </Stack>
-      {isPrimary ? (
-        <>
-          <Typography variant="body2" color="text.secondary">
-            Workstations connect to <b>{SERVER_HOSTNAME}</b>. Keep this computer on while the office is open.
-          </Typography>
-          {s && (
-            <Typography variant="caption" color="text.secondary" component="div" sx={{ mt: 0.75 }}>
-              {computers.length} computer{computers.length === 1 ? '' : 's'} connected
-            </Typography>
-          )}
-        </>
-      ) : (
-        <>
-          <Typography variant="body2" color="text.secondary">
-            Connected to <b>{server || SERVER_HOSTNAME}</b>
-          </Typography>
-          <Link
-            component="button"
-            variant="caption"
-            sx={{ mt: 0.75, color: '#fff !important', textDecorationColor: 'rgba(255,255,255,0.6)' }}
-            onClick={async () => {
-              await bridge?.setServer(null);
-              allowWindowClose();
-              setAuth(null);
-              location.reload();
-            }}
-          >
-            Change server
-          </Link>
-        </>
-      )}
-    </Box>
   );
 }
 
@@ -354,12 +310,29 @@ function GlobalSearch() {
 
 // ------------------------------------------------------------ top row
 
-function ConnectionPill() {
-  const [state, setState] = useState<ConnectionState>('connecting');
-  useEffect(() => onConnectionChange(setState), []);
-  if (state === 'connected') return <StatusPill tone="success">Online</StatusPill>;
-  if (state === 'connecting') return <StatusPill tone="warning">Connecting…</StatusPill>;
-  return <StatusPill tone="error">Server offline - reconnecting</StatusPill>;
+/** Quick actions beside the notifications bell. */
+function QuickActions() {
+  const nav = useNavigate();
+  const actions: { label: string; icon: ReactNode; onClick: () => void }[] = [
+    { label: 'New student (Ctrl+N)', icon: <PersonAddAltOutlinedIcon />, onClick: () => nav('/students?new=1') },
+    { label: 'New receipt (Ctrl+Shift+N)', icon: <AddCardOutlinedIcon />, onClick: () => nav('/receipts?new=1') },
+    { label: 'Late payments (Ctrl+Shift+L)', icon: <ScheduleOutlinedIcon />, onClick: () => openNotifications('reminders') },
+    { label: 'Send a message to the office', icon: <ChatBubbleOutlineOutlinedIcon />, onClick: () => openNotifications('messages') },
+    { label: 'Reports', icon: <BarChartOutlinedIcon />, onClick: () => nav('/reports') },
+    { label: 'Refresh (F5)', icon: <RefreshOutlinedIcon />, onClick: () => void withBusy('Refreshing…', () => queryClient.invalidateQueries()) },
+    { label: 'Help (F1)', icon: <HelpOutlineOutlinedIcon />, onClick: () => nav('/help') },
+  ];
+  return (
+    <Stack direction="row" spacing={0.25} sx={{ alignItems: 'center', pr: 1, mr: 0.5, borderRight: `1px solid ${INK.border}` }}>
+      {actions.map((a) => (
+        <Tooltip key={a.label} title={a.label}>
+          <IconButton onClick={a.onClick} aria-label={a.label} sx={{ color: INK.secondary, '&:hover': { color: 'primary.main', bgcolor: 'rgba(45,79,224,0.08)' } }}>
+            {a.icon}
+          </IconButton>
+        </Tooltip>
+      ))}
+    </Stack>
+  );
 }
 
 function TopRow() {
@@ -387,7 +360,7 @@ function TopRow() {
         ))}
       </Stack>
       <Stack direction="row" spacing={1.5} sx={{ alignItems: 'center', color: INK.secondary }}>
-        <ConnectionPill />
+        <QuickActions />
         <NotificationBell />
       </Stack>
     </Stack>

@@ -2,6 +2,17 @@
 import type { DB } from '../db/db.ts';
 import { findLatePayers } from './notifications.ts';
 
+const CLASS_NAME: Record<string, string> = {
+  A1: 'A1 motorcycle',
+  B: 'B car',
+  C1: 'C1 truck',
+  ASSESSMENT: 'Assessment',
+  HIGHWAY_CODE: 'Highway Code',
+  INSTRUCTORS: 'Instructors',
+  KABAZA: 'Kabaza Programme',
+  OTHER: 'Other',
+};
+
 const iso = (d: Date) => d.toISOString().slice(0, 10);
 
 function cashIn(db: DB, from: string, to: string): { cashIn: number; receipts: number } {
@@ -96,7 +107,33 @@ export function dashboard(db: DB) {
     return { day, ...r };
   });
 
+  // Breakdowns for the pie / bar cards
+  const monthByKind = db
+    .prepare(
+      `SELECT kind, COALESCE(SUM(amount), 0) AS amount FROM transactions
+       WHERE voided = 0 AND legacy = 0 AND txn_date BETWEEN ? AND ? GROUP BY kind`,
+    )
+    .all(monthStart, today) as { kind: string; amount: number }[];
+  const owedByClass = db
+    .prepare(
+      `SELECT c.licence_class AS cls, COALESCE(SUM(b.balance), 0) AS amount, COUNT(DISTINCT b.student_id) AS students
+       FROM enrolment_balances b JOIN enrolments e ON e.id = b.enrolment_id JOIN course_types c ON c.id = e.course_type_id
+       WHERE b.status <> 'CANCELLED' AND b.balance > 0 GROUP BY c.licence_class ORDER BY amount DESC`,
+    )
+    .all() as { cls: string; amount: number; students: number }[];
+  const enrolByClass = db
+    .prepare(
+      `SELECT c.licence_class AS cls, COUNT(*) AS count FROM enrolments e JOIN course_types c ON c.id = e.course_type_id
+       WHERE e.legacy_row IS NULL AND date(e.created_at) BETWEEN ? AND ? GROUP BY c.licence_class ORDER BY count DESC`,
+    )
+    .all(monthStart, today) as { cls: string; count: number }[];
+  const coursesByStatus = db.prepare('SELECT status, COUNT(*) AS count FROM enrolments GROUP BY status').all() as { status: string; count: number }[];
+
   return {
+    monthByKind,
+    owedByClass: owedByClass.map((r) => ({ label: CLASS_NAME[r.cls] ?? r.cls, amount: r.amount, students: r.students })),
+    enrolByClass: enrolByClass.map((r) => ({ label: CLASS_NAME[r.cls] ?? r.cls, count: r.count })),
+    coursesByStatus,
     today: { ...t, change: change(t.cashIn, yd.cashIn), yesterday: yd.cashIn },
     month: { ...m, change: change(m.cashIn, lmv.cashIn), lastMonthSamePeriod: lmv.cashIn },
     newStudents: { month: newStudents(monthStart, today), lastMonth: newStudents(lastMonthStart, lastMonthSameDay) },

@@ -174,6 +174,12 @@ export function createServer(opts: ServerOptions): ApuleServer {
     needsSetup: userCount() === 0,
   }));
 
+  /** School name and uploaded logo: public, so the login screen can show them. */
+  app.get('/api/branding', async () => ({
+    schoolName: getSetting(db, 'school_name') || 'APULE Driving School',
+    logo: getSetting(db, 'school_logo') || null,
+  }));
+
   app.post('/api/setup', async (req, reply) => {
     if (!/^(127.|::1$|::ffff:127.)/.test(req.ip)) {
       throw new HttpError(403, 'First-time setup must be done on the APULE Server computer');
@@ -561,6 +567,25 @@ export function createServer(opts: ServerOptions): ApuleServer {
     tx(db, () => {
       for (const [k, v] of Object.entries(body)) if (v !== undefined) setSetting(db, k, v);
       audit(db, req.user!.id, 'update', 'settings', null, undefined, body);
+    });
+    notify({ entity: 'settings' });
+    return { ok: true };
+  });
+
+  const LogoBody = z.object({
+    logo: z
+      .string()
+      .max(900_000, 'The picture is too large. Use one under 600 KB.')
+      .regex(/^data:image\/(png|jpeg|webp|svg\+xml);base64,[A-Za-z0-9+/=]+$/, 'Choose a PNG, JPG, WEBP or SVG picture')
+      .nullable(),
+  });
+  app.put('/api/branding/logo', { ...admin, bodyLimit: 1_200_000 }, async (req) => {
+    const { logo } = parse(LogoBody, req.body);
+    tx(db, () => {
+      setSetting(db, 'school_logo', logo ?? '');
+      audit(db, req.user!.id, 'update', 'settings', null, undefined, {
+        school_logo: logo ? `uploaded (${Math.round((logo.length * 3) / 4 / 1024)} KB)` : 'reset to the APULE logo',
+      });
     });
     notify({ entity: 'settings' });
     return { ok: true };

@@ -212,3 +212,93 @@ export function BarChart({ data, height, fallbackWidth, valueFormat = fullMK, co
 }
 
 export const CHART_SURFACE = SURFACE;
+
+/** Categorical slots in fixed order (validated reference palette); never cycled - extra parts fold into "Other". */
+export const CATEGORICAL = ['#257de0', '#f47230', '#00b894', '#f2a600', '#ee7fac', '#6a4ce2'] as const;
+const OTHER_COLOUR = '#a3a3a3';
+
+export interface PieDatum {
+  label: string;
+  value: number;
+  /** extra line for the tooltip and legend, e.g. "12 students" */
+  note?: string;
+}
+
+/** Arc path for a donut slice from angle a0 to a1 (radians, 0 = 12 o'clock, clockwise). */
+function arcPath(cx: number, cy: number, r: number, ir: number, a0: number, a1: number) {
+  const p = (rad: number, a: number) => `${(cx + rad * Math.sin(a)).toFixed(2)} ${(cy - rad * Math.cos(a)).toFixed(2)}`;
+  const large = a1 - a0 > Math.PI ? 1 : 0;
+  if (a1 - a0 >= Math.PI * 2 - 1e-6) {
+    // full ring: two halves
+    return `M ${p(r, 0)} A ${r} ${r} 0 1 1 ${p(r, Math.PI)} A ${r} ${r} 0 1 1 ${p(r, 0)} M ${p(ir, 0)} A ${ir} ${ir} 0 1 0 ${p(ir, Math.PI)} A ${ir} ${ir} 0 1 0 ${p(ir, 0)} Z`;
+  }
+  return `M ${p(r, a0)} A ${r} ${r} 0 ${large} 1 ${p(r, a1)} L ${p(ir, a1)} A ${ir} ${ir} 0 ${large} 0 ${p(ir, a0)} Z`;
+}
+
+/**
+ * Pie (donut) for one whole split into a few parts, e.g. money by type. Up to 6 slices in fixed colour order,
+ * the rest folded into "Other"; 2px surface gap between slices; the legend carries label, value and share,
+ * so identity never rests on colour alone. The total sits in the hole.
+ */
+export function PieChart({ data, size = 168, valueFormat = fullMK, totalLabel = 'Total' }: { data: PieDatum[]; size?: number; valueFormat?: (n: number) => string; totalLabel?: string }) {
+  const positive = data.filter((d) => d.value > 0).sort((a, b) => b.value - a.value);
+  const parts: (PieDatum & { color: string })[] = positive.slice(0, CATEGORICAL.length).map((d, i) => ({ ...d, color: CATEGORICAL[i]! }));
+  const rest = positive.slice(CATEGORICAL.length);
+  if (rest.length) {
+    // keep "Other" in the last slot so the 6 named parts keep their colours
+    if (parts.length === CATEGORICAL.length) rest.unshift(parts.pop()!);
+    parts.push({ label: 'Other', value: rest.reduce((a, d) => a + d.value, 0), note: rest.map((d) => d.label).join(', '), color: OTHER_COLOUR });
+  }
+  const total = parts.reduce((a, d) => a + d.value, 0);
+  const r = size / 2;
+  const ir = r * 0.6;
+  let a = 0;
+  const pct = (v: number) => (total ? `${Math.round((v / total) * 1000) / 10}%` : '0%');
+
+  if (!total)
+    return (
+      <Box sx={{ color: INK_2, fontSize: 13, py: 3, textAlign: 'center' }}>Nothing to show yet.</Box>
+    );
+
+  return (
+    <Box sx={{ display: 'flex', alignItems: 'center', gap: 2.5, flexWrap: 'wrap' }}>
+      <svg width={size} height={size} role="img" aria-label={`Pie chart: ${parts.map((p) => `${p.label} ${pct(p.value)}`).join(', ')}`} style={{ display: 'block', flexShrink: 0 }}>
+        {parts.map((d) => {
+          const a0 = a;
+          a += (d.value / total) * Math.PI * 2;
+          return (
+            <Tooltip key={d.label} followCursor title={tipBox(d.label, [[pct(d.value), valueFormat(d.value), d.color], ...(d.note ? [['', d.note] as [string, string]] : [])])}>
+              <path
+                d={arcPath(r, r, r - 1, ir, a0, a)}
+                fill={d.color}
+                stroke={SURFACE}
+                strokeWidth={parts.length > 1 ? 2 : 0}
+                strokeLinejoin="round"
+                style={{ WebkitPrintColorAdjust: 'exact', printColorAdjust: 'exact', cursor: 'default' }}
+              />
+            </Tooltip>
+          );
+        })}
+        <text x={r} y={r - 6} textAnchor="middle" fontSize={11} fill={INK_2}>
+          {totalLabel}
+        </text>
+        <text x={r} y={r + 12} textAnchor="middle" fontSize={15} fontWeight={600} fill={INK} style={{ fontVariantNumeric: 'tabular-nums' }}>
+          {valueFormat === fullMK ? compactMK(total) : valueFormat(total)}
+        </text>
+      </svg>
+      <Box component="ul" sx={{ listStyle: 'none', m: 0, p: 0, flex: 1, minWidth: 150, fontSize: 13 }}>
+        {parts.map((d) => (
+          <Box component="li" key={d.label} sx={{ display: 'flex', alignItems: 'center', gap: 1, py: 0.4 }}>
+            <Box sx={{ width: 10, height: 10, borderRadius: '2px', bgcolor: d.color, flexShrink: 0, WebkitPrintColorAdjust: 'exact', printColorAdjust: 'exact' }} />
+            <Box sx={{ flex: 1, minWidth: 0, color: INK, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={d.note ?? d.label}>
+              {d.label}
+            </Box>
+            <Box sx={{ color: INK_2, fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>
+              {valueFormat(d.value)} · {pct(d.value)}
+            </Box>
+          </Box>
+        ))}
+      </Box>
+    </Box>
+  );
+}

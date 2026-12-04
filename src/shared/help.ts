@@ -44,8 +44,8 @@ export const HELP_GUIDES: HelpGuide[] = [
     steps: [
       'Menu bar (very top): File, Students, Receipts, Reports, View, Tools and Help. Click a word to see its commands.',
       'Sidebar (left): the main pages - Dashboard, Students, Receipts, Reports and Settings - and the search box.',
-      'Top row: shows where you are (for example Home > Students > Tiwonge Banda), whether you are connected, and the bell for notifications.',
-      'Status bar (very bottom): money received today, how many students owe, late payments, who is online and the last backup.',
+      'Top row: shows where you are (for example Home > Students > Tiwonge Banda), quick buttons (New student, New receipt, Late payments, Send a message, Reports, Refresh, Help) and the bell for notifications.',
+      'Status bar (very bottom): the Online dot (connected to the server), the server or workstation icon (hover for details; on a workstation click it to change server), money received today, how many students owe, late payments, who is online and the last backup.',
     ],
     tips: [
       'Click the little house in the top row to go back to the Dashboard at any time.',
@@ -107,12 +107,13 @@ export const HELP_GUIDES: HelpGuide[] = [
     summary: 'Every list in APULE can be searched and filtered, and shows 20 rows at a time so it stays quick.',
     steps: [
       'To find a student quickly, type part of their name, phone, TRN or a receipt number in the search box on the left (Ctrl+F).',
-      'In any table, type in the boxes just under the column names to filter that column. For example type "phiri" under Name.',
-      'Some columns have a drop-down instead (for example Paid by: Cash, Mobile money, Bank).',
+      'In any table, click the small arrow beside a column name to filter that column, type what you are looking for and press Enter. For example click the arrow beside Name and type "phiri".',
+      'Some columns give a list to pick from instead (for example Paid by: Cash, Mobile money, Bank).',
+      'A filtered column shows a funnel instead of the arrow; click it to change or clear that filter.',
       'Click Clear filters to show everything again.',
       'At the bottom of the table choose 20, 50 or 100 rows per page, and use the arrows to move between pages.',
     ],
-    shots: [{ file: 'students.png', caption: 'The students list with the filter row under the column names' }],
+    shots: [{ file: 'students.png', caption: 'The students list: the arrows beside the column names open the filters' }],
   },
   {
     id: 'statement',
@@ -134,7 +135,7 @@ export const HELP_GUIDES: HelpGuide[] = [
     summary: 'Every receipt issued in APULE is kept in the receipt book.',
     steps: [
       'Click Receipts in the sidebar. The Receipt book tab lists receipts, newest first.',
-      'Type a receipt number or a name in the filter row, or choose dates at the top.',
+      'Click the arrow beside Receipt or Student and type a receipt number or a name, or choose dates at the top.',
       'Click a receipt to open it, then Print or Save PDF.',
     ],
     shots: [{ file: 'receipt-book.png', caption: 'The receipt book' }],

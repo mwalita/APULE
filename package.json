@@ -1,6 +1,6 @@
 {
   "name": "apule",
-  "version": "0.3.2",
+  "version": "0.4.0",
   "private": true,
   "description": "APULE Driving School ledger - primary server and LAN clients",
   "type": "module",
